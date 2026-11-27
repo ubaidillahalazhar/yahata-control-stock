@@ -34,6 +34,9 @@ export default function UsageLogTable({ logs, showTool = false, onCancel, onCorr
                             <td className="px-4 py-2 whitespace-nowrap">
                                 <p className={cn('font-semibold', log.is_cancelled && 'line-through')}>
                                     {log.usage_date_display}
+                                    {log.usage_time_display && (
+                                        <span className="ml-1 font-normal text-slate-500">{log.usage_time_display}</span>
+                                    )}
                                 </p>
                                 <p className="text-[11px] text-slate-400">input {log.created_at_display}</p>
                             </td>

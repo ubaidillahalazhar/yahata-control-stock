@@ -32,6 +32,8 @@ class ToolUsageController extends Controller
             'tool_id' => ['nullable', 'integer'],
             'batch' => ['nullable', 'string', 'max:40'],
             'month' => ['nullable', 'date_format:Y-m'],
+            // Day start: tampilkan input mulai tanggal ini.
+            'from' => ['nullable', 'date_format:Y-m-d'],
             'type' => ['nullable', Rule::enum(UsageType::class)],
             'state' => ['nullable', Rule::in(['active', 'cancelled'])],
         ]), fn ($value): bool => $value !== null && $value !== '');

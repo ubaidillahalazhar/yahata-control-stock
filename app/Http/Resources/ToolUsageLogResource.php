@@ -22,6 +22,8 @@ class ToolUsageLogResource extends JsonResource
             'damage_report_id' => $this->damage_report_id,
             'usage_date' => $this->usage_date?->toDateString(),
             'usage_date_display' => $this->usage_date?->format('d/m/Y'),
+            // Jam baris End Machine Result (null untuk input aplikasi).
+            'usage_time_display' => $this->usage_at?->format('H:i'),
             'qty' => $this->qty,
             'life_used_before' => $this->life_used_before,
             'life_used_after' => $this->life_used_after,

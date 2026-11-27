@@ -45,13 +45,13 @@ class ToolUsageLog extends Model
         'tool_id',
         'type',
         'usage_date',
+        'usage_at',
         'qty',
         'life_used_before',
         'life_used_after',
         'pic_name',
         'notes',
         'batch_no',
-        'import_period',
         'source',
         'damage_report_id',
         'user_id',
@@ -68,6 +68,7 @@ class ToolUsageLog extends Model
             'type' => UsageType::class,
             'source' => UsageSource::class,
             'usage_date' => 'date',
+            'usage_at' => 'datetime',
             'qty' => 'integer',
             'life_used_before' => 'integer',
             'life_used_after' => 'integer',
@@ -164,6 +165,7 @@ class ToolUsageLog extends Model
                 $q->whereDate('usage_date', '>=', $start->toDateString())
                     ->whereDate('usage_date', '<=', $start->copy()->endOfMonth()->toDateString());
             })
+            ->when($filters['from'] ?? null, fn (Builder $q, string $from) => $q->whereDate('usage_date', '>=', $from))
             ->when(($filters['state'] ?? null) === 'active', fn (Builder $q) => $q->whereNull('cancelled_at'))
             ->when(($filters['state'] ?? null) === 'cancelled', fn (Builder $q) => $q->whereNotNull('cancelled_at'));
     }

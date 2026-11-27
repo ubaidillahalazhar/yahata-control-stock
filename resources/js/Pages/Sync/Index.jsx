@@ -18,10 +18,11 @@ import { formatInt, formatMonth, formatSigned } from '@/lib/format';
 import { readStorage, STORAGE_KEYS, writeStorage } from '@/lib/storage';
 import { buildUrl } from '@/lib/urls';
 
-const currentMonth = (() => {
+/** Tanggal hari ini (zona waktu browser), format input date: YYYY-MM-DD. */
+function todayIso() {
     const now = new Date();
-    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
-})();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+}
 
 export default function Index({ stats }) {
     const { flash } = usePage().props;
@@ -64,7 +65,7 @@ export default function Index({ stats }) {
 
     const importForm = useForm({ master_file: null, sync_stock: false, pic_name: readStorage(STORAGE_KEYS.picName) });
     const uploadForm = useForm({ opname_file: null });
-    const usageForm = useForm({ usage_file: null, period: currentMonth });
+    const usageForm = useForm({ usage_file: null, start_date: todayIso() });
     const applyForm = useForm({ pic_name: readStorage(STORAGE_KEYS.picName), reference_no: '', notes: '' });
 
     const submitImport = (event) => {
@@ -294,7 +295,7 @@ export default function Index({ stats }) {
                     <CardHeader
                         icon={Gauge}
                         title="2. Import Pemakaian Life Time (Day)"
-                        subtitle="Export Machine Result → pilih periode → upload → review → terapkan"
+                        subtitle="Export Machine Result → pilih mulai tanggal → upload → review → terapkan"
                     />
                     <div className="space-y-5 p-5">
                         <form
@@ -307,18 +308,18 @@ export default function Index({ stats }) {
                                     <p className="text-sm font-bold">Upload Machine Result & Review</p>
                                     <p className="text-xs text-slate-500">
                                         Upload export <b>Machine Result</b> apa adanya (.xls/.xlsx). Hanya baris{' '}
-                                        <b>End</b> di periode terpilih yang dihitung: tiap baris End menambah life{' '}
+                                        <b>End</b> mulai tanggal terpilih yang dihitung: tiap baris End menambah life{' '}
                                         <b>semua tool</b> dengan Machine Name + Part No. yang sama. Belum mengubah data
                                         sampai Anda klik Terapkan. Ganti Tool tetap diinput lewat aplikasi.
                                     </p>
                                 </div>
                                 <div className="grid gap-3 sm:grid-cols-[180px_1fr]">
-                                    <Field label="Periode (bulan)" error={usageForm.errors.period}>
+                                    <Field label="Mulai tanggal" error={usageForm.errors.start_date}>
                                         <Input
-                                            type="month"
-                                            value={usageForm.data.period}
-                                            max={currentMonth}
-                                            onChange={(event) => usageForm.setData('period', event.target.value)}
+                                            type="date"
+                                            value={usageForm.data.start_date}
+                                            max={todayIso()}
+                                            onChange={(event) => usageForm.setData('start_date', event.target.value)}
                                         />
                                     </Field>
                                     <Field label="File Machine Result" error={usageForm.errors.usage_file}>
@@ -333,15 +334,16 @@ export default function Index({ stats }) {
                                         />
                                     </Field>
                                 </div>
-                                <p className="text-xs text-amber-800">
-                                    Upload ulang periode yang sama <b>menggantikan</b> import sebelumnya (tidak dobel).
-                                    Karena itu, tiap file harus berisi <b>semua mesin</b> untuk periode tersebut.
+                                <p className="text-xs text-slate-600">
+                                    Baris End yang <b>mesin + part + tanggal &amp; jam</b>-nya sudah pernah diimport
+                                    tidak ditambah lagi: bila jumlahnya berubah, data lama <b>diupdate</b>; bila sama,
+                                    dilewati. Baris End dengan jam berbeda tetap dihitung terpisah.
                                 </p>
                                 <Button
                                     type="submit"
                                     size="sm"
                                     loading={usageForm.processing}
-                                    disabled={!usageForm.data.usage_file || !usageForm.data.period}
+                                    disabled={!usageForm.data.usage_file || !usageForm.data.start_date}
                                 >
                                     <FileUp className="size-4" /> Upload & Review
                                 </Button>
@@ -351,18 +353,20 @@ export default function Index({ stats }) {
                         {usageResult && (
                             <div className="rounded-md border border-emerald-300 bg-emerald-50 p-4">
                                 <p className="flex items-center gap-2 text-sm font-bold text-emerald-800">
-                                    <CircleCheck className="size-4" /> Batch{' '}
-                                    <span className="font-mono">{usageResult.batch_no}</span> diterapkan · periode{' '}
-                                    {formatMonth(`${usageResult.period}-01`)}
+                                    <CircleCheck className="size-4" />
+                                    {usageResult.inserted > 0 ? (
+                                        <>
+                                            Batch <span className="font-mono">{usageResult.batch_no}</span> diterapkan
+                                        </>
+                                    ) : (
+                                        'Tidak ada perubahan'
+                                    )}{' '}
+                                    · mulai {usageResult.start_date.split('-').reverse().join('/')}
                                 </p>
-                                {usageResult.replaced > 0 && (
-                                    <p className="mt-1 text-xs text-emerald-900">
-                                        {formatInt(usageResult.replaced)} baris import lama periode ini dibatalkan (
-                                        {usageResult.replaced_batches.join(', ')}).
-                                    </p>
-                                )}
-                                <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+                                <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
                                     <Stat label="Baris pemakaian" value={formatInt(usageResult.inserted)} className="bg-white" />
+                                    <Stat label="Diupdate" value={formatInt(usageResult.updated)} className="bg-white" />
+                                    <Stat label="Sama (dilewati)" value={formatInt(usageResult.unchanged)} className="bg-white" />
                                     <Stat label="Tool" value={formatInt(usageResult.tools)} className="bg-white" />
                                     <Stat label="Total pcs" value={formatInt(usageResult.total_qty)} className="bg-white" />
                                     <Stat
@@ -371,15 +375,17 @@ export default function Index({ stats }) {
                                         className="bg-white"
                                     />
                                 </div>
-                                <Button
-                                    as={Link}
-                                    href={buildUrl('/tool-usages', { batch: usageResult.batch_no })}
-                                    variant="outline"
-                                    size="xs"
-                                    className="mt-3"
-                                >
-                                    Lihat riwayat batch ini
-                                </Button>
+                                {usageResult.inserted > 0 && (
+                                    <Button
+                                        as={Link}
+                                        href={buildUrl('/tool-usages', { batch: usageResult.batch_no })}
+                                        variant="outline"
+                                        size="xs"
+                                        className="mt-3"
+                                    >
+                                        Lihat riwayat batch ini
+                                    </Button>
+                                )}
                             </div>
                         )}
                     </div>

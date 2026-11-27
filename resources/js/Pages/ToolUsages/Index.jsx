@@ -13,7 +13,7 @@ import { formatInt } from '@/lib/format';
 import { LIFE_TONES } from '@/lib/life';
 import { cleanParams } from '@/lib/urls';
 
-const EMPTY_FILTERS = { tool_id: '', batch: '', month: '', type: '', state: '' };
+const EMPTY_FILTERS = { tool_id: '', batch: '', month: '', from: '', type: '', state: '' };
 
 export default function Index({ tools, logs, filters, totals, changeWindowHours = 24 }) {
     const isAdmin = Boolean(usePage().props.auth?.user?.is_admin);
@@ -53,7 +53,7 @@ export default function Index({ tools, logs, filters, totals, changeWindowHours 
                     }
                 />
 
-                <div className="grid gap-3 border-b border-slate-200 p-4 md:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_200px_160px_150px_150px_auto] lg:items-end">
+                <div className="grid gap-3 border-b border-slate-200 p-4 md:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_180px_150px_150px_140px_140px_auto] lg:items-end">
                     <Field label="Tool">
                         <ToolCombobox tools={tools} value={form.tool_id} onChange={change('tool_id')} />
                     </Field>
@@ -72,6 +72,13 @@ export default function Index({ tools, logs, filters, totals, changeWindowHours 
                             type="month"
                             value={form.month}
                             onChange={(event) => change('month')(event.target.value)}
+                        />
+                    </Field>
+                    <Field label="Day start">
+                        <Input
+                            type="date"
+                            value={form.from}
+                            onChange={(event) => change('from')(event.target.value)}
                         />
                     </Field>
                     <Field label="Jenis">
