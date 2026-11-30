@@ -36,29 +36,18 @@ class DamageReportController extends Controller
     public function index(ListFilterRequest $request): Response
     {
         $filters = array_intersect_key($request->filters(), array_flip(self::FILTER_KEYS));
+        $toolId = $request->integer('tool_id') > 0 ? $request->integer('tool_id') : null;
         $user = $request->user();
 
         $reports = DamageReport::query()
             ->with('tool')
             ->visibleTo($user)
             ->filter($filters)
+            ->when($toolId, fn ($query) => $query->where('tool_id', $toolId))
             ->latest('reported_at')
             ->latest('id')
             ->paginate(20)
             ->withQueryString();
-
-        $summary = DamageReport::query()
-            ->visibleTo($user)
-            ->filter($filters)
-            ->selectRaw('damage_reason, COUNT(*) AS total_reports, COALESCE(SUM(qty_replaced), 0) AS total_qty')
-            ->groupBy('damage_reason')
-            ->get()
-            ->mapWithKeys(fn (DamageReport $row): array => [
-                $row->damage_reason->value => [
-                    'reports' => (int) $row->getAttribute('total_reports'),
-                    'qty' => (int) $row->getAttribute('total_qty'),
-                ],
-            ]);
 
         // Jumlah yang butuh perhatian (tanpa filter) → tombol filter cepat di atas tabel.
         $attention = [
@@ -67,13 +56,19 @@ class DamageReportController extends Controller
             'needs_review' => DamageReport::query()->visibleTo($user)->filter(['review' => 'needed'])->count(),
         ];
 
+        $tools = ToolsInventory::query()
+            ->ordered()
+            ->get(['id', 'tools_name_yes', 'machine_name', 'rack_location']);
+
+        $responseFilters = $toolId ? [...$filters, 'tool_id' => (string) $toolId] : $filters;
+
         return Inertia::render('DamageReports/Index', [
             'reports' => DamageReportResource::collection($reports)->response()->getData(true),
-            'summary' => $summary,
             'attention' => $attention,
-            'filters' => (object) $filters,
+            'filters' => (object) $responseFilters,
             'reasons' => DamageReason::options(),
             'actions' => DamageAction::options(),
+            'tools' => $tools,
         ]);
     }
 
