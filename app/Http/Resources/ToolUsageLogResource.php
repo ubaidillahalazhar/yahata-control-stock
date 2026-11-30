@@ -30,6 +30,10 @@ class ToolUsageLogResource extends JsonResource
             'pic_name' => $this->pic_name,
             'notes' => $this->notes,
             'batch_no' => $this->batch_no,
+            // Nama batch yang mudah dibaca ("Batch 1 Collar"); fallback ke batch_no.
+            'batch_label' => $this->batch_no === null ? null : ($this->relationLoaded('importBatch') && $this->importBatch
+                ? $this->importBatch->label()
+                : $this->batch_no),
             'is_cancelled' => $this->isCancelled(),
             'cancelled_at_display' => $this->cancelled_at?->format('d/m/Y H:i'),
             'cancelled_by' => $this->cancelled_by,

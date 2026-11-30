@@ -10,6 +10,7 @@ use App\Http\Resources\ToolingResource;
 use App\Http\Resources\ToolUsageLogResource;
 use App\Models\ToolsInventory;
 use App\Models\ToolUsageLog;
+use App\Models\UsageImportBatch;
 use App\Services\ToolLifeService;
 use App\Services\UsageAnomalyService;
 use Illuminate\Http\RedirectResponse;
@@ -31,22 +32,29 @@ class ToolUsageController extends Controller
         $filters = array_filter($request->validate([
             'tool_id' => ['nullable', 'integer'],
             'batch' => ['nullable', 'string', 'max:40'],
-            'month' => ['nullable', 'date_format:Y-m'],
-            // Day start: tampilkan input mulai tanggal ini.
+            // Day start – Day end (Day end kosong = sampai hari ini).
             'from' => ['nullable', 'date_format:Y-m-d'],
+            'to' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:from'],
+            'sort' => ['nullable', Rule::in(['asc', 'desc'])],
             'type' => ['nullable', Rule::enum(UsageType::class)],
             'state' => ['nullable', Rule::in(['active', 'cancelled'])],
+        ], [
+            'to.after_or_equal' => 'Day end tidak boleh sebelum Day start.',
         ]), fn ($value): bool => $value !== null && $value !== '');
 
+        // Urutan tanggal: terbaru dulu (default) atau terlama dulu.
+        $direction = ($filters['sort'] ?? 'desc') === 'asc' ? 'asc' : 'desc';
+
         $logs = ToolUsageLog::query()
-            ->with(['tool:id,tools_name_yes,tools_name,machine_name,life_time', 'corrects:id,usage_date,qty'])
+            ->with(['tool:id,tools_name_yes,tools_name,machine_name,life_time', 'corrects:id,usage_date,qty', 'importBatch'])
             ->filter($filters)
-            ->orderByDesc('usage_date')
-            ->orderByDesc('id')
+            ->orderBy('usage_date', $direction)
+            ->orderByRaw('COALESCE(usage_at, usage_date) '.$direction)
+            ->orderBy('id', $direction)
             ->paginate(25)
             ->withQueryString();
 
-        $monthTotal = ToolUsageLog::query()
+        $total = ToolUsageLog::query()
             ->filter([...$filters, 'state' => 'active', 'type' => UsageType::Usage->value])
             ->selectRaw('COUNT(*) AS total_rows, COALESCE(SUM(qty), 0) AS total_qty')
             ->first();
@@ -55,9 +63,15 @@ class ToolUsageController extends Controller
             'tools' => ToolingResource::collection(ToolsInventory::query()->ordered()->get())->resolve(),
             'logs' => ToolUsageLogResource::collection($logs)->response()->getData(true),
             'filters' => (object) $filters,
+            'batches' => UsageImportBatch::query()->orderByDesc('seq')->get()
+                ->map(fn (UsageImportBatch $batch): array => [
+                    'value' => $batch->batch_no,
+                    'label' => $batch->label(),
+                    'created_at_display' => $batch->created_at?->format('d/m/Y H:i'),
+                ])->all(),
             'totals' => [
-                'rows' => (int) $monthTotal?->getAttribute('total_rows'),
-                'qty' => (int) $monthTotal?->getAttribute('total_qty'),
+                'rows' => (int) $total?->getAttribute('total_rows'),
+                'qty' => (int) $total?->getAttribute('total_qty'),
             ],
             'changeWindowHours' => ToolUsageLog::PIC_CHANGE_WINDOW_HOURS,
         ]);

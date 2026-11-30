@@ -454,7 +454,7 @@ export function CorrectUsageForm({ log, onSuccess }) {
 /**
  * Batalkan seluruh input aktif dari satu batch import Excel (PLT-...).
  */
-export function CancelBatchForm({ batchNo, activeRows, totalQty, onSuccess }) {
+export function CancelBatchForm({ batchNo, batchLabel = null, activeRows, totalQty, onSuccess }) {
     const { data, setData, post, processing, errors } = useForm({
         pic_name: readStorage(STORAGE_KEYS.picName),
         cancel_reason: '',
@@ -473,7 +473,7 @@ export function CancelBatchForm({ batchNo, activeRows, totalQty, onSuccess }) {
         <form onSubmit={submit} className="space-y-4">
             <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900">
                 <p className="font-semibold">
-                    Batch <span className="font-mono">{batchNo}</span> · {formatInt(activeRows)} input aktif ·{' '}
+                    {batchLabel ?? 'Batch'} <span className="font-mono text-xs">({batchNo})</span> · {formatInt(activeRows)} input aktif ·{' '}
                     <span className="tabular-nums">{formatInt(totalQty)} pcs</span>
                 </p>
                 <p className="text-xs">

@@ -55,8 +55,8 @@ class UsageImportController extends Controller
             ->with('success', $result['inserted'] === 0
                 ? 'Tidak ada perubahan: semua baris sama persis dengan import sebelumnya.'
                 : sprintf(
-                    'Import Machine Result %s diterapkan: %d baris pemakaian, %d tool, total %s pcs%s.',
-                    $result['batch_no'],
+                    '%s (Machine Result) diterapkan: %d baris pemakaian, %d tool, total %s pcs%s.',
+                    $result['batch_label'],
                     $result['inserted'],
                     $result['tools'],
                     number_format($result['total_qty'], 0, ',', '.'),

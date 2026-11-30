@@ -138,7 +138,7 @@ class ToolLifeTest extends TestCase
             ->component('Tools/Show')
             ->has('usageLogs', 2)); // aktivasi + pemakaian
 
-        $this->get('/tool-usages?month='.now()->format('Y-m'))->assertOk()->assertInertia(fn ($page) => $page
+        $this->get('/tool-usages?from='.now()->startOfMonth()->toDateString())->assertOk()->assertInertia(fn ($page) => $page
             ->component('ToolUsages/Index')
             ->where('totals.qty', 820_000)
             ->has('logs.data', 1));

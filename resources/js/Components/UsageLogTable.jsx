@@ -1,5 +1,5 @@
 import { Link } from '@inertiajs/react';
-import { Ban, FileSpreadsheet, Gauge, PencilLine, RotateCcw, SlidersHorizontal } from 'lucide-react';
+import { ArrowDown, ArrowUp, Ban, FileSpreadsheet, Gauge, PencilLine, RotateCcw, SlidersHorizontal } from 'lucide-react';
 import { Button, cn } from '@/Components/ui';
 import { formatInt } from '@/lib/format';
 import { buildUrl } from '@/lib/urls';
@@ -7,15 +7,34 @@ import { buildUrl } from '@/lib/urls';
 /**
  * Riwayat input pemakaian life time. Baris yang dibatalkan / dikoreksi tetap tampil (dicoret).
  * Tombol Koreksi / Batalkan hanya muncul bila `log.can_change` (PIC: input sendiri ≤ 24 jam).
+ * `onToggleSort` + `sort` ('asc' | 'desc') → tombol di judul kolom Tanggal untuk membalik urutan.
  */
-export default function UsageLogTable({ logs, showTool = false, onCancel, onCorrect }) {
+export default function UsageLogTable({ logs, showTool = false, onCancel, onCorrect, sort = 'desc', onToggleSort }) {
     const hasActions = Boolean(onCancel || onCorrect);
+    const ascending = sort === 'asc';
 
     return (
         <table className="w-full text-sm">
             <thead className="sticky top-0 bg-slate-50 text-xs font-bold text-slate-600 uppercase">
                 <tr>
-                    <th className="px-4 py-2 text-left">Tanggal</th>
+                    <th className="px-4 py-2 text-left">
+                        {onToggleSort ? (
+                            <button
+                                type="button"
+                                onClick={onToggleSort}
+                                className="inline-flex items-center gap-1 rounded px-1 py-0.5 -mx-1 uppercase hover:bg-slate-200 hover:text-slate-900"
+                                title={ascending ? 'Urutan: terlama → terbaru (klik untuk membalik)' : 'Urutan: terbaru → terlama (klik untuk membalik)'}
+                            >
+                                Tanggal
+                                <span className="inline-flex items-center rounded bg-white px-0.5 ring-1 ring-slate-300">
+                                    <ArrowUp className={cn('size-3', ascending ? 'text-blue-700' : 'text-slate-300')} />
+                                    <ArrowDown className={cn('size-3', ascending ? 'text-slate-300' : 'text-blue-700')} />
+                                </span>
+                            </button>
+                        ) : (
+                            'Tanggal'
+                        )}
+                    </th>
                     {showTool && <th className="px-4 py-2 text-left">Tool</th>}
                     <th className="px-4 py-2 text-left">Jenis</th>
                     <th className="px-4 py-2 text-right">Qty</th>
@@ -118,10 +137,10 @@ export default function UsageLogTable({ logs, showTool = false, onCancel, onCorr
                                 {log.batch_no && (
                                     <Link
                                         href={buildUrl('/tool-usages', { batch: log.batch_no })}
-                                        className="mt-0.5 inline-flex items-center gap-1 rounded bg-sky-50 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-sky-800 ring-1 ring-sky-600/20 ring-inset hover:bg-sky-100"
-                                        title="Lihat semua input dari import Excel ini"
+                                        className="mt-0.5 inline-flex items-center gap-1 rounded bg-sky-50 px-1.5 py-0.5 text-[11px] font-semibold text-sky-800 ring-1 ring-sky-600/20 ring-inset hover:bg-sky-100"
+                                        title={`Lihat semua input dari import Excel ini (${log.batch_no})`}
                                     >
-                                        <FileSpreadsheet className="size-3" /> Excel {log.batch_no}
+                                        <FileSpreadsheet className="size-3" /> {log.batch_label ?? log.batch_no}
                                     </Link>
                                 )}
                                 {log.is_cancelled && log.cancel_reason && !log.is_corrected && (

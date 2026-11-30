@@ -8,9 +8,11 @@ use App\Http\Requests\StoreToolUsageRequest;
 use App\Imports\MachineResultImport;
 use App\Models\ToolsInventory;
 use App\Models\ToolUsageLog;
+use App\Models\UsageImportBatch;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Maatwebsite\Excel\Facades\Excel;
@@ -58,6 +60,7 @@ final class UsageImportService
         'jo_no' => 'jono',
         'lot_no' => 'lotno',
         'part_no' => 'partno',
+        'category' => 'category',
         'shift' => 'shift',
         'qty' => 'resultqtypcs',
     ];
@@ -190,7 +193,8 @@ final class UsageImportService
                 'part_no' => $partNo,
                 'jo_no' => self::text($cells['jo_no']),
                 'lot_no' => self::text($cells['lot_no']),
-                'shift' => self::text($cells['shift']),
+                'shift' => self::text($cells['shift'] ?? null),
+                'category' => self::text($cells['category'] ?? null),
                 'usage_date' => $at?->toDateString(),
                 'usage_at' => $at?->format('Y-m-d H:i:s'),
                 'usage_date_display' => $at?->format('d/m/Y H:i') ?? self::text($cells['input_date']),
@@ -360,7 +364,7 @@ final class UsageImportService
 
     /**
      * @param  list<int>  $includeRows  nomor baris Excel yang ditahan tetapi tetap dimasukkan
-     * @return array{batch_no: string, start_date: string, inserted: int, updated: int, unchanged: int, tools: int, total_qty: int, skipped_held: int, file_name: string}
+     * @return array{batch_no: string, batch_label: string, start_date: string, inserted: int, updated: int, unchanged: int, tools: int, total_qty: int, skipped_held: int, file_name: string}
      */
     public function apply(string $token, array $includeRows, string $appliedBy): array
     {
@@ -394,6 +398,7 @@ final class UsageImportService
             }
 
             $entries = [];
+            $categories = [];
             $skippedHeld = 0;
 
             foreach ($rows as $row) {
@@ -412,6 +417,7 @@ final class UsageImportService
                         continue;
                     }
 
+                    $categories[] = $row['category'] ?? null;
                     $entries[] = [
                         'tool_id' => $toolId,
                         'usage_date' => $row['usage_date'],
@@ -427,13 +433,30 @@ final class UsageImportService
                 throw ValidationException::withMessages(['usage_import' => 'Tidak ada baris yang dipilih untuk dimasukkan.']);
             }
 
-            $result = $this->life->importMachineResult($entries, $this->batchNo(), $appliedBy);
-            Cache::forget(self::CACHE_PREFIX.$token);
+            $result = DB::transaction(function () use ($entries, $categories, $appliedBy, $cached): array {
+                $result = $this->life->importMachineResult($entries, $this->batchNo(), $appliedBy);
+                $result['batch_label'] = '—';
 
-            if ($result['inserted'] === 0) {
-                // Semua baris sama persis dengan import sebelumnya → batch kosong, tidak ada perubahan.
-                $result['batch_no'] = '—';
-            }
+                if ($result['inserted'] === 0) {
+                    // Semua baris sama persis dengan import sebelumnya → batch kosong, tidak ada perubahan.
+                    $result['batch_no'] = '—';
+
+                    return $result;
+                }
+
+                $batch = UsageImportBatch::query()->create([
+                    'batch_no' => $result['batch_no'],
+                    'seq' => UsageImportBatch::nextSeq(),
+                    'category' => UsageImportBatch::categoryLabel($categories),
+                    'file_name' => mb_substr((string) $cached['file_name'], 0, 255),
+                    'start_date' => $cached['start_date'],
+                    'created_by' => mb_substr($appliedBy, 0, 100),
+                ]);
+                $result['batch_label'] = $batch->label();
+
+                return $result;
+            });
+            Cache::forget(self::CACHE_PREFIX.$token);
 
             return [
                 ...$result,

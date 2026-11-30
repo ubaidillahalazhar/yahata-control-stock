@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\ToolsInventory;
 use App\Models\ToolUsageLog;
+use App\Models\UsageImportBatch;
 use App\Services\ToolLifeService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
@@ -275,6 +276,32 @@ class UsageImportTest extends TestCase
             ->where('logs.data.0.qty', 300)
             ->where('logs.data.1.qty', 200)
             ->where('filters.from', '2026-11-15'));
+
+        // Day start – Day end, urutan dibalik (terlama dulu).
+        $this->get('/tool-usages?from=2026-11-10&to=2026-11-15&sort=asc')->assertInertia(fn ($page) => $page
+            ->where('totals.qty', 300)
+            ->has('logs.data', 2)
+            ->where('logs.data.0.qty', 100)
+            ->where('logs.data.1.qty', 200));
+
+        // Day end sebelum Day start ditolak.
+        $this->get('/tool-usages?from=2026-11-15&to=2026-11-10')->assertSessionHasErrors('to');
+    }
+
+    #[Test]
+    public function history_page_can_jump_straight_to_a_page(): void
+    {
+        $life = app(ToolLifeService::class);
+
+        foreach (range(1, 30) as $day) {
+            $life->recordUsage($this->chuck->id, sprintf('2026-11-%02d', $day), $day, 'Budi');
+        }
+
+        $this->get('/tool-usages?type=USAGE&page=2')->assertInertia(fn ($page) => $page
+            ->where('logs.meta.current_page', 2)
+            ->where('logs.meta.last_page', 2)
+            ->has('logs.data', 5)
+            ->where('logs.data.0.qty', 5));
     }
 
     #[Test]
@@ -431,5 +458,25 @@ class UsageImportTest extends TestCase
         $row = session('usage_preview')['rows'][0];
 
         $this->assertSame(['2026-11-03', 21_900, 'IIS', 2], [$row['usage_date'], $row['qty'], $row['pic_name'], $row['tools_count']]);
+        $this->assertSame('COLLAR', $row['category']);
+
+        // Nama batch mudah dibaca: nomor urut upload + kolom Category.
+        $this->post('/sync/usage-apply', ['token' => session('usage_preview')['token']])
+            ->assertSessionHasNoErrors()
+            ->assertSessionHas('usage_result', fn (array $result): bool => $result['batch_label'] === 'Batch 1 Collar');
+
+        $this->travel(1)->minutes();
+        $this->apply($this->preview($this->job('42684-1', '04/11/2026 00:00', '04/11/2026 01:00', 100)))->assertSessionHasNoErrors();
+        $second = UsageImportBatch::query()->where('seq', 2)->firstOrFail();
+        $this->assertSame('Batch 2', $second->label(), 'File tanpa kolom Category');
+
+        $this->get('/tool-usages')->assertInertia(fn ($page) => $page
+            ->where('batches.0.label', 'Batch 2')
+            ->where('batches.1.label', 'Batch 1 Collar')
+            ->where('logs.data.0.batch_label', 'Batch 2'));
+
+        $this->get('/tool-usages?batch='.$second->batch_no)->assertInertia(fn ($page) => $page
+            ->where('totals.qty', 200)
+            ->where('filters.batch', $second->batch_no));
     }
 }

@@ -150,9 +150,9 @@ export default function Index({ stats }) {
                 />
                 <Stat
                     label="Import pemakaian terakhir"
-                    value={stats.last_usage_import?.batch_no ?? '—'}
+                    value={stats.last_usage_import?.batch_label ?? '—'}
                     className="bg-white"
-                    valueClassName="font-mono text-base"
+                    valueClassName="text-base"
                 />
                 <Stat
                     label="Opname terakhir"
@@ -356,7 +356,7 @@ export default function Index({ stats }) {
                                     <CircleCheck className="size-4" />
                                     {usageResult.inserted > 0 ? (
                                         <>
-                                            Batch <span className="font-mono">{usageResult.batch_no}</span> diterapkan
+                                            {usageResult.batch_label ?? usageResult.batch_no} diterapkan
                                         </>
                                     ) : (
                                         'Tidak ada perubahan'
