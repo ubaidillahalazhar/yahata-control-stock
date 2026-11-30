@@ -50,7 +50,12 @@ class StoreDamageReportRequest extends FormRequest
             ],
             'damage_reason' => ['required', Rule::enum(DamageReason::class)],
             'action' => ['required', Rule::enum(DamageAction::class)],
-            'notes' => ['nullable', 'string', 'max:1000'],
+            'notes' => [
+                'required_if:damage_reason,OTHERS',
+                'nullable',
+                'string',
+                'max:1000',
+            ],
         ];
     }
 
@@ -59,6 +64,7 @@ class StoreDamageReportRequest extends FormRequest
         return [
             ...$this->indonesianMessages(),
             'count_pending.prohibited' => '"Count belum dibawa" hanya bisa dipilih untuk tindakan Ganti Baru.',
+            'notes.required_if' => 'Catatan wajib diisi jika alasan kerusakan adalah Others.',
         ];
     }
 

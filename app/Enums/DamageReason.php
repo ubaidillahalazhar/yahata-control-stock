@@ -4,29 +4,41 @@ namespace App\Enums;
 
 enum DamageReason: string
 {
-    case Chipping = 'CHIPPING';
-    case WearNormal = 'WEAR_NORMAL';
-    case Broken = 'BROKEN';
-    case SetupError = 'SETUP_ERROR';
+    case CHIPPING = 'CHIPPING';
+    case BROKEN = 'BROKEN';
+    case WEAR_NORMAL = 'WEAR_NORMAL';
+    case SETUP_ERROR = 'SETUP_ERROR';
+    case HABIS_LIFETIME = 'HABIS_LIFETIME';
+    case PECAH_CRACK = 'PECAH_CRACK';
+    case UNDER_LIFETIME = 'UNDER_LIFETIME';
+    case SCRATCH = 'SCRATCH';
+    case BURRY = 'BURRY';
+    case OTHERS = 'OTHERS';
 
     public function label(): string
     {
         return match ($this) {
-            self::Chipping => 'Chipping',
-            self::WearNormal => 'Wear / Aus Normal',
-            self::Broken => 'Broken / Patah',
-            self::SetupError => 'Setup Error',
+            self::CHIPPING => 'Chipping/Gompal',
+            self::BROKEN => 'Broken/Patah',
+            self::WEAR_NORMAL => 'Wear/Aus Normal',
+            self::SETUP_ERROR => 'Setup Error',
+            self::HABIS_LIFETIME => 'Habis Lifetime',
+            self::PECAH_CRACK => 'Pecah/Crack',
+            self::UNDER_LIFETIME => 'Under Lifetime',
+            self::SCRATCH => 'Scratch',
+            self::BURRY => 'Burry',
+            self::OTHERS => 'Others',
         };
     }
 
-    /**
-     * @return list<array{value: string, label: string}>
-     */
     public static function options(): array
     {
         return array_map(
-            static fn (self $case): array => ['value' => $case->value, 'label' => $case->label()],
-            self::cases(),
+            fn (self $reason) => [
+                'value' => $reason->value,
+                'label' => $reason->label(),
+            ],
+            self::cases()
         );
     }
 }

@@ -1,19 +1,17 @@
 import { useForm, usePage } from '@inertiajs/react';
 import {
-    Gauge,
+    Check,
     Hammer,
     MapPin,
     Minus,
     PackagePlus,
     Plus,
+    Search,
     Send,
-    Settings2,
     TriangleAlert,
-    Unlink,
     X,
-    Zap,
 } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import ShotCountCompare from '@/Components/ShotCountCompare';
 import StatusBadge from '@/Components/StatusBadge';
 import ToolCombobox from '@/Components/ToolCombobox';
@@ -24,11 +22,23 @@ import { formatInt } from '@/lib/format';
 import { compareCounter, confirmMessage } from '@/lib/shotCount';
 import { readStorage, STORAGE_KEYS, writeStorage } from '@/lib/storage';
 
-const REASON_ICONS = { CHIPPING: Zap, WEAR_NORMAL: Gauge, BROKEN: Unlink, SETUP_ERROR: Settings2 };
+const DAMAGE_REASONS = [
+    { value: 'CHIPPING', label: 'Chipping/Gompal', desc: 'CHIPPING · Mata potong cuil atau gompal' },
+    { value: 'BROKEN', label: 'Broken/Patah', desc: 'BROKEN · Part patah atau putus saat proses' },
+    { value: 'WEAR_NORMAL', label: 'Wear/Aus Normal', desc: 'WEAR_NORMAL · Keausan wajar karena pemakaian' },
+    { value: 'SETUP_ERROR', label: 'Setup Error', desc: 'SETUP_ERROR · Kesalahan setting mesin atau pemasangan' },
+    { value: 'HABIS_LIFETIME', label: 'Habis Lifetime', desc: 'HABIS_LIFETIME · Mencapai batas maksimal shot count' },
+    { value: 'PECAH_CRACK', label: 'Pecah/Crack', desc: 'PECAH_CRACK · Retak atau pecah pada bodi tooling' },
+    { value: 'UNDER_LIFETIME', label: 'Under Lifetime', desc: 'UNDER_LIFETIME · Rusak sebelum mencapai target life time' },
+    { value: 'SCRATCH', label: 'Scratch', desc: 'SCRATCH · Baret atau goresan pada permukaan kerja' },
+    { value: 'BURRY', label: 'Burry', desc: 'BURRY · Timbul gram tajam atau hasil potong berlebih' },
+    { value: 'OTHERS', label: 'Others', desc: 'OTHERS · Alasan lain (wajib isi detail di Catatan)' },
+];
+
 const ACTION_ICONS = { REPLACE_NEW: PackagePlus, REGRIND_REPAIR: Hammer };
 const SHIFTS = [1, 2, 3];
 
-export default function Create({ tools, selectedToolId, scope, reasons, actions }) {
+export default function Create({ tools, selectedToolId, scope, reasons = [], actions }) {
     const authUser = usePage().props.auth?.user ?? null;
     const isAdmin = Boolean(authUser?.is_admin);
     // PIC melapor atas nama akunnya sendiri; hanya admin yang boleh mengisi nama operator lain.
@@ -46,8 +56,22 @@ export default function Create({ tools, selectedToolId, scope, reasons, actions 
         action: 'REPLACE_NEW',
         notes: '',
     });
+
     const isReplace = data.action === 'REPLACE_NEW';
     const countPending = isReplace && data.count_pending;
+    const isOthers = data.damage_reason === 'OTHERS';
+
+    const reasonOptions = useMemo(() => {
+        const knownValues = new Set(DAMAGE_REASONS.map((item) => item.value));
+        const extraFromBackend = reasons
+            .filter((item) => !knownValues.has(item.value))
+            .map((item) => ({
+                value: item.value,
+                label: item.label,
+                desc: item.value,
+            }));
+        return [...DAMAGE_REASONS, ...extraFromBackend];
+    }, [reasons]);
 
     const hasScope = Boolean(scope?.machine || scope?.rack);
     const [scoped, setScoped] = useState(hasScope);
@@ -74,7 +98,8 @@ export default function Create({ tools, selectedToolId, scope, reasons, actions 
             ? Math.round((shotCount / tool.life_time) * 100)
             : null;
     // Hanya ganti baru yang menutup siklus life → hanya itu yang dibandingkan dengan sistem.
-    const comparison = tool && isReplace && !countPending ? compareCounter(data.actual_shot_count, tool.life_used ?? 0) : null;
+    const comparison =
+        tool && isReplace && !countPending ? compareCounter(data.actual_shot_count, tool.life_used ?? 0) : null;
 
     const submit = (event) => {
         event.preventDefault();
@@ -171,7 +196,10 @@ export default function Create({ tools, selectedToolId, scope, reasons, actions 
                                 placeholder="Nama lengkap"
                                 autoComplete="name"
                                 readOnly={operatorLocked}
-                                className={cn('h-12 text-base', operatorLocked && 'bg-slate-100 font-semibold text-slate-700')}
+                                className={cn(
+                                    'h-12 text-base',
+                                    operatorLocked && 'bg-slate-100 font-semibold text-slate-700',
+                                )}
                             />
                         </Field>
                         <Field label="Shift" required error={errors.shift}>
@@ -281,30 +309,12 @@ export default function Create({ tools, selectedToolId, scope, reasons, actions 
                         )}
 
                         <Field label="Alasan Kerusakan" required error={errors.damage_reason}>
-                            <div className="grid grid-cols-2 gap-2">
-                                {reasons.map((reason) => {
-                                    const Icon = REASON_ICONS[reason.value] ?? TriangleAlert;
-                                    const active = data.damage_reason === reason.value;
-
-                                    return (
-                                        <button
-                                            key={reason.value}
-                                            type="button"
-                                            onClick={() => setData('damage_reason', reason.value)}
-                                            aria-pressed={active}
-                                            className={cn(
-                                                'flex min-h-14 items-center gap-2 rounded-lg border px-3 text-left text-sm font-bold transition',
-                                                active
-                                                    ? 'border-red-600 bg-red-50 text-red-800 ring-2 ring-red-600'
-                                                    : 'border-slate-300 bg-white text-slate-700',
-                                            )}
-                                        >
-                                            <Icon className="size-5 shrink-0" aria-hidden="true" />
-                                            {reason.label}
-                                        </button>
-                                    );
-                                })}
-                            </div>
+                            <ReasonCombobox
+                                options={reasonOptions}
+                                value={data.damage_reason}
+                                onChange={(val) => setData('damage_reason', val)}
+                                invalid={Boolean(errors.damage_reason)}
+                            />
                         </Field>
                     </div>
                 </Section>
@@ -372,12 +382,13 @@ export default function Create({ tools, selectedToolId, scope, reasons, actions 
                         </div>
                     )}
 
-                    <Field label="Catatan" className="mt-4" error={errors.notes}>
+                    <Field label="Catatan" required={isOthers} className="mt-4" error={errors.notes}>
                         <Textarea
                             rows={2}
                             value={data.notes}
                             onChange={(event) => setData('notes', event.target.value)}
-                            placeholder="opsional"
+                            required={isOthers}
+                            placeholder={isOthers ? 'Wajib jelaskan detail alasan kerusakan...' : 'opsional'}
                         />
                     </Field>
                 </Section>
@@ -416,16 +427,178 @@ export default function Create({ tools, selectedToolId, scope, reasons, actions 
 
     if (isAdmin) {
         return (
-            <AppLayout
-                title="Form Kerusakan (QR)"
-                subtitle="Input laporan kerusakan & penggantian part tooling"
-            >
+            <AppLayout title="Form Kerusakan (QR)" subtitle="Input laporan kerusakan & penggantian part tooling">
                 {formContent}
             </AppLayout>
         );
     }
 
     return <PicLayout showMenuButton>{formContent}</PicLayout>;
+}
+
+function ReasonCombobox({ options, value, onChange, invalid }) {
+    const [open, setOpen] = useState(false);
+    const [query, setQuery] = useState('');
+    const [isFiltering, setIsFiltering] = useState(false);
+    const containerRef = useRef(null);
+    const inputRef = useRef(null);
+
+    const selected = useMemo(() => options.find((item) => item.value === value) ?? null, [options, value]);
+
+    const filtered = useMemo(() => {
+        if (!isFiltering || !query.trim()) return options;
+        const keyword = query.trim().toLowerCase();
+        return options.filter(
+            (item) =>
+                item.label.toLowerCase().includes(keyword) ||
+                item.value.toLowerCase().includes(keyword) ||
+                (item.desc && item.desc.toLowerCase().includes(keyword)),
+        );
+    }, [options, query, isFiltering]);
+
+    useEffect(() => {
+        if (!open) return undefined;
+
+        const handleOutsideClick = (event) => {
+            if (containerRef.current && !containerRef.current.contains(event.target)) {
+                setOpen(false);
+                setIsFiltering(false);
+                setQuery('');
+            }
+        };
+        const handleKeyDown = (event) => {
+            if (event.key === 'Escape') {
+                setOpen(false);
+                setIsFiltering(false);
+                setQuery('');
+            }
+        };
+
+        document.addEventListener('mousedown', handleOutsideClick);
+        document.addEventListener('keydown', handleKeyDown);
+        return () => {
+            document.removeEventListener('mousedown', handleOutsideClick);
+            document.removeEventListener('keydown', handleKeyDown);
+        };
+    }, [open]);
+
+    const handleOpen = () => {
+        setOpen(true);
+        setIsFiltering(false);
+        setQuery(selected ? selected.label : '');
+    };
+
+    const handleInputChange = (event) => {
+        const nextQuery = event.target.value;
+        setQuery(nextQuery);
+        setIsFiltering(true);
+        setOpen(true);
+        if (value) {
+            onChange('');
+        }
+    };
+
+    const handleSelect = (optionValue) => {
+        onChange(optionValue);
+        setOpen(false);
+        setIsFiltering(false);
+        setQuery('');
+    };
+
+    const handleClear = () => {
+        onChange('');
+        setQuery('');
+        setIsFiltering(false);
+        setOpen(true);
+        inputRef.current?.focus();
+    };
+
+    const displayValue = open ? query : selected ? selected.label : query;
+    const showClear = Boolean(selected || query);
+
+    return (
+        <div ref={containerRef} className="relative">
+            <div className="relative flex items-center">
+                <Search className="pointer-events-none absolute left-3.5 size-4 text-slate-400" aria-hidden="true" />
+                <input
+                    ref={inputRef}
+                    type="text"
+                    role="combobox"
+                    aria-expanded={open}
+                    aria-autocomplete="list"
+                    value={displayValue}
+                    onFocus={handleOpen}
+                    onClick={handleOpen}
+                    onChange={handleInputChange}
+                    placeholder="Cari alasan kerusakan (mis. Chipping, Broken, Lifetime)..."
+                    className={cn(
+                        'h-12 w-full rounded-lg border bg-white pr-10 pl-10 text-sm transition placeholder:font-normal placeholder:text-slate-400 focus:outline-none',
+                        selected && !isFiltering ? 'font-bold text-slate-900' : 'font-normal text-slate-900',
+                        invalid
+                            ? 'border-red-500 ring-1 ring-red-500'
+                            : open
+                              ? 'border-blue-600 ring-2 ring-blue-600/20'
+                              : 'border-slate-300 hover:border-slate-400',
+                    )}
+                />
+                {showClear && (
+                    <button
+                        type="button"
+                        onClick={handleClear}
+                        aria-label="Hapus alasan kerusakan"
+                        className="absolute right-3 rounded p-1 text-slate-400 transition hover:bg-slate-100 hover:text-slate-600"
+                    >
+                        <X className="size-4" />
+                    </button>
+                )}
+            </div>
+
+            {open && (
+                <ul
+                    role="listbox"
+                    className="absolute z-30 mt-1.5 max-h-64 w-full divide-y divide-slate-100 overflow-y-auto rounded-lg border border-slate-200 bg-white shadow-lg"
+                >
+                    {filtered.length === 0 ? (
+                        <li className="px-3.5 py-3 text-center text-sm text-slate-500">
+                            Alasan kerusakan tidak ditemukan.
+                        </li>
+                    ) : (
+                        filtered.map((item, idx) => {
+                            const isSelected = item.value === value;
+                            return (
+                                <li key={item.value} role="option" aria-selected={isSelected}>
+                                    <button
+                                        type="button"
+                                        onClick={() => handleSelect(item.value)}
+                                        className={cn(
+                                            'flex w-full items-center justify-between gap-3 px-3.5 py-2.5 text-left transition',
+                                            isSelected ? 'bg-blue-50/70' : 'hover:bg-slate-50',
+                                        )}
+                                    >
+                                        <div className="min-w-0">
+                                            <p className="truncate text-sm font-bold text-slate-900">{item.label}</p>
+                                            <p className="mt-0.5 truncate text-xs text-slate-500">{item.desc}</p>
+                                        </div>
+                                        <div className="shrink-0 text-right">
+                                            {isSelected ? (
+                                                <span className="inline-flex items-center gap-1 rounded bg-blue-100 px-1.5 py-0.5 text-[10px] font-bold text-blue-700 uppercase">
+                                                    <Check className="size-3" /> Dipilih
+                                                </span>
+                                            ) : (
+                                                <span className="block text-[11px] font-bold tabular-nums text-slate-400">
+                                                    #{String(idx + 1).padStart(2, '0')}
+                                                </span>
+                                            )}
+                                        </div>
+                                    </button>
+                                </li>
+                            );
+                        })
+                    )}
+                </ul>
+            )}
+        </div>
+    );
 }
 
 function Section({ number, title, children }) {
