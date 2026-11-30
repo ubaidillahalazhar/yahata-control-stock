@@ -30,7 +30,7 @@ class ShotCountTest extends TestCase
 
         $this->travelTo('2026-11-25 09:00:00');
         $this->admin = User::query()->where('email', 'admin@test.local')->firstOrFail();
-        $this->tool = ToolsInventory::factory()->create(['current_stock' => 5, 'life_time' => 200_000]);
+        $this->tool = $this->activateLife(ToolsInventory::factory()->create(['current_stock' => 5, 'life_time' => 200_000]));
     }
 
     /** Life sistem dari input Excel/aplikasi sebelum laporan. */

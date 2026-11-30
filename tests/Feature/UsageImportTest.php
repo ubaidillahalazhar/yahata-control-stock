@@ -57,6 +57,11 @@ class UsageImportTest extends TestCase
             'machine_name' => 'CBP-136 (BF-01)', 'part_no' => 'X4609532',
             'tools_name_yes' => 'CBP136 1# CUK X460', 'tools_name' => 'CHUCK FINGER', 'life_time' => 200_000,
         ]);
+
+        // Ketiganya sudah dilacak (pernah diganti lewat form) sejak awal tahun.
+        foreach ([$this->chuck, $this->cutDie, $this->otherPart] as $tool) {
+            $this->activateLife($tool);
+        }
     }
 
     protected function tearDown(): void
@@ -143,14 +148,14 @@ class UsageImportTest extends TestCase
         $this->assertSame('IIS', $preview['rows'][1]['pic_name']);
         $this->assertSame([$this->chuck->id, $this->cutDie->id], $preview['rows'][0]['tool_ids']);
         $this->assertSame([['machine_name' => 'NT-3B (GR-02)', 'part_no' => self::PART, 'reason' => 'Mesin tidak ada di master', 'end_rows' => 1, 'qty' => 4000]], $preview['skipped']);
-        $this->assertSame(0, ToolUsageLog::query()->count(), 'Preview tidak menulis data');
+        $this->assertSame(0, ToolUsageLog::query()->where('type', 'USAGE')->count(), 'Preview tidak menulis data');
 
         $this->apply($preview)->assertSessionHasNoErrors()->assertSessionHas('success');
 
         $this->assertSame(44_300, $this->chuck->fresh()->life_used);
         $this->assertSame(44_300, $this->cutDie->fresh()->life_used);
         $this->assertSame(0, $this->otherPart->fresh()->life_used);
-        $this->assertSame(4, ToolUsageLog::query()->count());
+        $this->assertSame(4, ToolUsageLog::query()->where('type', 'USAGE')->count());
 
         $log = ToolUsageLog::query()->where('tool_id', $this->chuck->id)->where('qty', 21_900)->firstOrFail();
         $this->assertSame('2026-11-03', $log->usage_date->toDateString(), 'Tanggal = Input Date baris End');
@@ -194,7 +199,7 @@ class UsageImportTest extends TestCase
         $this->apply($preview)->assertSessionHasNoErrors();
 
         $this->assertSame(89_600, $this->chuck->fresh()->life_used);
-        $this->assertSame(4, ToolUsageLog::query()->where('tool_id', $this->chuck->id)->count());
+        $this->assertSame(4, ToolUsageLog::query()->where('type', 'USAGE')->where('tool_id', $this->chuck->id)->count());
     }
 
     #[Test]
@@ -204,7 +209,7 @@ class UsageImportTest extends TestCase
             ...$this->job('42684-1', '02/11/2026 00:00', '02/11/2026 01:00', 22400),
             ...$this->job('42685-1', '02/11/2026 02:00', '02/11/2026 03:00', 22400),
         ]))->assertSessionHasNoErrors();
-        $firstBatch = ToolUsageLog::query()->value('batch_no');
+        $firstBatch = ToolUsageLog::query()->whereNotNull('batch_no')->value('batch_no');
         $this->assertSame(44_800, $this->chuck->fresh()->life_used);
 
         // Upload ulang file yang sama persis → semua "sama", tidak ada yang ditulis.
@@ -215,7 +220,7 @@ class UsageImportTest extends TestCase
         ]);
         $this->assertSame(['same', 'same'], array_column($same['rows'], 'status'));
         $this->apply($same)->assertSessionHasNoErrors()->assertSessionHas('success', 'Tidak ada perubahan: semua baris sama persis dengan import sebelumnya.');
-        $this->assertSame(4, ToolUsageLog::query()->count());
+        $this->assertSame(4, ToolUsageLog::query()->where('type', 'USAGE')->count());
 
         // Jumlah 01:00 berubah + baris baru 05:00 (mulai tanggal lain tidak masalah).
         $this->travel(1)->minutes();
@@ -242,7 +247,7 @@ class UsageImportTest extends TestCase
     public function correction_of_an_imported_row_keeps_its_time_key(): void
     {
         $this->apply($this->preview($this->job('42684-1', '02/11/2026 00:00', '02/11/2026 01:00', 22400)));
-        $log = ToolUsageLog::query()->where('tool_id', $this->chuck->id)->firstOrFail();
+        $log = ToolUsageLog::query()->where('type', 'USAGE')->where('tool_id', $this->chuck->id)->firstOrFail();
 
         $this->post("/tool-usages/{$log->id}/correct", [
             'usage_date' => '2026-11-02', 'qty' => 2240, 'pic_name' => 'Admin', 'reason' => 'salah ketik',
@@ -288,7 +293,7 @@ class UsageImportTest extends TestCase
         $this->assertSame(['input_date', 'qty'], array_column($preview['rows'][1]['problems'], 'field'));
         $this->assertSame(['pic_name'], array_column($preview['rows'][2]['problems'], 'field'));
         $this->assertSame(1, $preview['summary']['skipped_rows']);
-        $this->assertSame(0, ToolUsageLog::query()->count());
+        $this->assertSame(0, ToolUsageLog::query()->where('type', 'USAGE')->count());
     }
 
     #[Test]
@@ -323,7 +328,7 @@ class UsageImportTest extends TestCase
             ...$this->job('3-1', '23/11/2026 00:00', '23/11/2026 05:00', 900),  // baris 7 → OK
         ]);
 
-        $this->assertSame([(string) $this->chuck->id => '22/11/2026'], array_map('strval', $preview['rows'][0]['held_tools']));
+        $this->assertSame([(string) $this->chuck->id => '22/11/2026 08:00'], array_map('strval', $preview['rows'][0]['held_tools']));
         $this->assertSame([], $preview['rows'][2]['held_tools']);
         $this->assertSame(2, $preview['summary']['held_rows']);
 
@@ -334,7 +339,8 @@ class UsageImportTest extends TestCase
         $this->assertDatabaseHas('tool_usage_logs', ['tool_id' => $this->chuck->id, 'qty' => 900]);
         // Tool lain di mesin yang sama tidak punya laporan → tidak ditahan.
         $this->assertDatabaseHas('tool_usage_logs', ['tool_id' => $this->cutDie->id, 'qty' => 1200]);
-        $this->assertSame(900 + 800, $this->chuck->fresh()->life_used, 'Pemakaian bertanggal = Ganti Tool dihitung setelahnya');
+        // End 22/11 05:00 terjadi SEBELUM Ganti Baru 08:00 → milik tool lama, tidak menambah life tool baru.
+        $this->assertSame(900, $this->chuck->fresh()->life_used, 'Dibandingkan per jam, bukan per tanggal');
     }
 
     #[Test]
@@ -397,7 +403,7 @@ class UsageImportTest extends TestCase
     public function applied_batch_can_still_be_cancelled_at_once(): void
     {
         $this->apply($this->preview($this->job('42684-1', '02/11/2026 00:00', '02/11/2026 01:00', 22400)));
-        $batch = ToolUsageLog::query()->value('batch_no');
+        $batch = ToolUsageLog::query()->whereNotNull('batch_no')->value('batch_no');
 
         $this->post("/tool-usages/batches/{$batch}/cancel", ['pic_name' => 'Admin'])->assertSessionHasNoErrors();
 

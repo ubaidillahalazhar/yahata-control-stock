@@ -82,16 +82,28 @@ class ToolUsageController extends Controller
         return back()->with('success', $this->message($log, sprintf('Pemakaian %s pcs tercatat', number_format($log->qty, 0, ',', '.'))));
     }
 
+    /**
+     * Admin: aktifkan life tool (belum dilacak) atau mulai siklus baru secara manual.
+     * Penggantian di lapangan tetap lewat form kerusakan; ini untuk tool baru / setelah opname.
+     */
     public function reset(StoreToolUsageRequest $request, ToolsInventory $tool): RedirectResponse
     {
+        $wasTracked = $tool->isLifeTracked();
+        $date = $request->validated('usage_date');
+
         $log = $this->life->reset(
             toolId: $tool->id,
-            usageDate: $request->validated('usage_date'),
+            usageDate: $date,
             picName: $request->validated('pic_name'),
-            notes: $request->validated('notes'),
+            notes: $request->validated('notes') ?? ($wasTracked ? null : 'Aktivasi life manual'),
+            // Hari ini → jam sekarang (baris Machine Result sebelum jam ini milik tool lama).
+            usageAt: $date === now()->toDateString() ? now()->format('Y-m-d H:i:s') : null,
         );
 
-        return back()->with('success', $this->message($log, 'Tool diganti, life terpakai di-reset'));
+        return back()->with('success', $this->message(
+            $log,
+            $wasTracked ? 'Siklus baru dimulai, life terpakai kembali ke 0' : 'Life tool mulai dilacak dari 0',
+        ));
     }
 
     public function cancel(CancelToolUsageRequest $request, ToolUsageLog $usage): RedirectResponse
@@ -171,6 +183,10 @@ class ToolUsageController extends Controller
     {
         $tool = ToolsInventory::query()->findOrFail($log->tool_id);
         $life = $tool->lifeSummary();
+
+        if (! $life['life_tracked']) {
+            return sprintf('%s — %s. Life belum dilacak (tersimpan sebagai riwayat; aktif setelah tool diganti lewat form).', $prefix, $tool->tools_name_yes);
+        }
 
         return sprintf(
             '%s — %s. Life terpakai %s%% (sisa %s pcs) · Status Life %s.',

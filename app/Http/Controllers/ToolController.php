@@ -41,6 +41,7 @@ class ToolController extends Controller
             'tool' => (new ToolingResource($tool))->resolve(),
             ...$this->forecastVsActual($tool),
             'usageLogs' => ToolUsageLogResource::collection($usageLogs)->resolve(),
+            'lifeHistory' => app(ToolLifeService::class)->history($tool),
             'transactions' => StockTransactionResource::collection($transactions)->resolve(),
             'damageReports' => DamageReportResource::collection($damageReports)->resolve(),
         ]);

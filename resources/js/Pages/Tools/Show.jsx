@@ -24,24 +24,37 @@ import UsageLogTable from '@/Components/UsageLogTable';
 import { Button, Card, CardHeader, EmptyState, Stat, cn } from '@/Components/ui';
 import AppLayout from '@/Layouts/AppLayout';
 import { formatDecimal, formatInt, formatMonth, formatNumber, formatSigned, monthLabels } from '@/lib/format';
-import { LIFE_TONES, lifeOf } from '@/lib/life';
+import { lifeOf, toneOf } from '@/lib/life';
 import { buildUrl, damageFormUrl, resolveQrBase } from '@/lib/urls';
 
-export default function Show({ tool, transactions, damageReports, usageLogs, forecastActuals = [], monthlyActuals = [] }) {
-    const { app } = usePage().props;
+export default function Show({
+    tool,
+    transactions,
+    damageReports,
+    usageLogs,
+    lifeHistory = null,
+    forecastActuals = [],
+    monthlyActuals = [],
+}) {
+    const { app, auth } = usePage().props;
+    const isAdmin = Boolean(auth?.user?.is_admin);
     const [transactionType, setTransactionType] = useState(null);
     const closeModal = useCallback(() => setTransactionType(null), []);
     // 'usage' | 'reset' | objek log (untuk dibatalkan)
     const [lifeAction, setLifeAction] = useState(null);
     const closeLifeAction = useCallback(() => setLifeAction(null), []);
     const life = lifeOf(tool);
-    const lifeTone = LIFE_TONES[life.level] ?? LIFE_TONES.green;
-    const lifeBorder = { green: 'border-l-emerald-600', yellow: 'border-l-amber-400', red: 'border-l-red-600' }[life.level];
+    const lifeTone = toneOf(life.level);
+    const lifeBorder =
+        { green: 'border-l-emerald-600', yellow: 'border-l-amber-400', red: 'border-l-red-600' }[life.level] ??
+        'border-l-slate-300';
     const lifeModalTitle =
         lifeAction === 'usage'
             ? 'Input Pemakaian Life Time'
             : lifeAction === 'reset'
-              ? 'Ganti Tool (Reset Life)'
+              ? life.tracked
+                  ? 'Mulai Siklus Baru (Manual)'
+                  : 'Aktifkan Life Time (Manual)'
               : lifeAction?.kind === 'correct'
                 ? 'Koreksi Input Pemakaian'
                 : 'Batalkan Input';
@@ -194,13 +207,42 @@ export default function Show({ tool, transactions, damageReports, usageLogs, for
                     <CardHeader
                         icon={Gauge}
                         title="Status Life Time"
-                        subtitle="Pemakaian sejak tool terakhir diganti"
+                        subtitle={
+                            life.tracked
+                                ? `Siklus ke-${lifeHistory?.cycle_no ?? 1} · sejak ${tool.life_started_display}`
+                                : 'Belum dilacak'
+                        }
                         actions={
-                            <Button variant="ghost" size="xs" onClick={() => setLifeAction('reset')} title="Tool diganti baru">
-                                <RotateCcw className="size-3.5" /> Ganti Tool
-                            </Button>
+                            isAdmin && (
+                                <Button
+                                    variant="ghost"
+                                    size="xs"
+                                    onClick={() => setLifeAction('reset')}
+                                    title={
+                                        life.tracked
+                                            ? 'Mulai siklus baru tanpa laporan kerusakan (mis. setelah opname)'
+                                            : 'Tool baru: mulai lacak life dari 0'
+                                    }
+                                >
+                                    <RotateCcw className="size-3.5" /> {life.tracked ? 'Siklus Baru' : 'Aktifkan'}
+                                </Button>
+                            )
                         }
                     />
+                    {!life.tracked ? (
+                        <div className="space-y-3 p-5 text-sm text-slate-600">
+                            <StatusBadge status={life.status} size="lg" />
+                            <p>
+                                Life tool ini <b>belum dilacak</b>, karena kondisi tool yang sedang terpasang belum
+                                diketahui. Pelacakan mulai dari <b>0</b> saat tool diganti lewat <b>form kerusakan</b>
+                                (Ganti Baru){isAdmin ? ', atau lewat tombol Aktifkan untuk tool yang benar-benar baru' : ''}.
+                            </p>
+                            <p className="text-xs text-slate-500">
+                                Data Machine Result tetap tersimpan sebagai riwayat & Actual bulanan, tetapi tidak
+                                menambah life.
+                            </p>
+                        </div>
+                    ) : (
                     <div className="space-y-4 p-5">
                         <div className="flex items-end justify-between gap-3">
                             <div>
@@ -226,6 +268,8 @@ export default function Show({ tool, transactions, damageReports, usageLogs, for
                             )}
                         </div>
                     </div>
+                    )}
+                    {lifeHistory && <LifeHistory history={lifeHistory} lifeTime={tool.life_time} />}
                 </Card>
 
                 <Card>
@@ -626,5 +670,52 @@ function MonthRow({ label, values, format, highlightNegative = false }) {
                 </td>
             ))}
         </tr>
+    );
+}
+
+/** Siklus life (tiap Ganti Tool / aktivasi), life aktual per siklus & terakhir dipakai. */
+function LifeHistory({ history, lifeTime }) {
+    return (
+        <div className="border-t border-slate-200 px-5 py-4 text-sm">
+            <div className="grid grid-cols-2 gap-2">
+                <Stat label="Terakhir dipakai" value={history.last_used_display ?? '—'} valueClassName="text-sm" />
+                <Stat label="Total pcs (semua siklus)" value={formatInt(history.total_used)} valueClassName="text-sm" />
+            </div>
+            {history.cycles.length > 0 && (
+                <div className="mt-3">
+                    <p className="mb-1.5 text-[11px] font-bold tracking-wide text-slate-500 uppercase">
+                        Siklus ({formatInt(history.cycle_no)}×)
+                    </p>
+                    <ul className="divide-y divide-slate-100 rounded-md border border-slate-200">
+                        {history.cycles.map((cycle) => (
+                            <li key={cycle.no} className="flex items-start justify-between gap-3 px-3 py-2">
+                                <div className="min-w-0">
+                                    <p className="font-semibold">
+                                        Ke-{cycle.no}
+                                        {cycle.is_current && (
+                                            <span className="ml-1.5 rounded bg-sky-100 px-1.5 py-0.5 text-[10px] font-bold text-sky-800">
+                                                BERJALAN
+                                            </span>
+                                        )}
+                                    </p>
+                                    <p className="text-xs text-slate-500">
+                                        {cycle.started_display} → {cycle.ended_display ?? 'sekarang'}
+                                    </p>
+                                    <p className="truncate text-[11px] text-slate-400">{cycle.source}</p>
+                                </div>
+                                <div className="shrink-0 text-right tabular-nums">
+                                    <p className="font-bold">{formatInt(cycle.life_used)} pcs</p>
+                                    {lifeTime > 0 && (
+                                        <p className="text-[11px] text-slate-500">
+                                            {Math.floor((cycle.life_used * 1000) / lifeTime) / 10}% life time
+                                        </p>
+                                    )}
+                                </div>
+                            </li>
+                        ))}
+                    </ul>
+                </div>
+            )}
+        </div>
     );
 }

@@ -44,14 +44,24 @@ class StoreDamageReportRequest extends FormRequest
             // "Count belum dibawa" hanya untuk ganti baru; angka diisi belakangan dari riwayat laporan.
             'count_pending' => ['boolean', Rule::prohibitedIf(fn (): bool => $this->boolean('count_pending')
                 && $this->input('action') !== DamageAction::ReplaceNew->value)],
+            // Tool belum dilacak: count tool lama boleh kosong (laporan ini hanya mengaktifkan life).
             'actual_shot_count' => [
                 Rule::excludeIf(fn (): bool => $this->boolean('count_pending')),
-                'required', 'integer', 'min:0', 'max:'.self::MAX_SHOT_COUNT,
+                Rule::requiredIf(fn (): bool => $this->toolIsTracked()),
+                'nullable', 'integer', 'min:0', 'max:'.self::MAX_SHOT_COUNT,
             ],
             'damage_reason' => ['required', Rule::enum(DamageReason::class)],
             'action' => ['required', Rule::enum(DamageAction::class)],
             'notes' => ['nullable', 'string', 'max:1000'],
         ];
+    }
+
+    private function toolIsTracked(): bool
+    {
+        return \App\Models\ToolsInventory::query()
+            ->whereKey($this->integer('tool_id'))
+            ->whereNotNull('life_started_at')
+            ->exists();
     }
 
     public function messages(): array

@@ -73,8 +73,11 @@ export default function Create({ tools, selectedToolId, scope, reasons, actions 
         tool && data.actual_shot_count !== '' && !countPending && tool.life_time > 0
             ? Math.round((shotCount / tool.life_time) * 100)
             : null;
+    // Tool belum dilacak: laporan ini hanya MENGAKTIFKAN life — tidak ada angka sistem untuk dibandingkan.
+    const tracked = tool?.life_tracked !== false;
     // Hanya ganti baru yang menutup siklus life → hanya itu yang dibandingkan dengan sistem.
-    const comparison = tool && isReplace && !countPending ? compareCounter(data.actual_shot_count, tool.life_used ?? 0) : null;
+    const comparison =
+        tool && tracked && isReplace && !countPending ? compareCounter(data.actual_shot_count, tool.life_used ?? 0) : null;
 
     const submit = (event) => {
         event.preventDefault();
@@ -230,12 +233,14 @@ export default function Create({ tools, selectedToolId, scope, reasons, actions 
                                 </div>
                             </Field>
                             <Field
-                                label="Aktual Shot Count"
-                                required={!countPending}
+                                label={tracked ? 'Aktual Shot Count' : 'Aktual Shot Count (opsional)'}
+                                required={!countPending && tracked}
                                 error={errors.actual_shot_count}
                                 hint={
                                     countPending
                                         ? 'Diisi nanti dari Riwayat'
+                                        : !tracked && data.actual_shot_count === ''
+                                          ? 'Boleh kosong untuk tool lama'
                                         : lifeUsage !== null
                                           ? `${lifeUsage}% dari life time`
                                           : 'Angka counter mesin'
@@ -276,8 +281,23 @@ export default function Create({ tools, selectedToolId, scope, reasons, actions 
                             <p className="text-xs font-semibold text-red-600">{errors.count_pending}</p>
                         )}
 
-                        {tool && isReplace && !countPending && (
+                        {tool && tracked && isReplace && !countPending && (
                             <ShotCountCompare system={tool.life_used ?? 0} comparison={comparison} mode="close" />
+                        )}
+                        {tool && !tracked && (
+                            <p className="rounded-lg border border-sky-200 bg-sky-50 px-3 py-2.5 text-sm text-sky-900">
+                                {isReplace ? (
+                                    <>
+                                        <b>Aktivasi life time:</b> tool ini belum dilacak. Setelah laporan Ganti Baru
+                                        ini disimpan, life tool baru mulai dihitung dari <b>0</b> sejak saat ini.
+                                    </>
+                                ) : (
+                                    <>
+                                        Life tool ini <b>belum dilacak</b>. Pelacakan dimulai saat tool diganti baru
+                                        (pilih tindakan Ganti Baru).
+                                    </>
+                                )}
+                            </p>
                         )}
 
                         <Field label="Alasan Kerusakan" required error={errors.damage_reason}>

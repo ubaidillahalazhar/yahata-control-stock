@@ -48,6 +48,7 @@ const LIFE_FILTERS = [
     { value: 'green', label: LIFE_TONES.green.range },
     { value: 'yellow', label: LIFE_TONES.yellow.range },
     { value: 'red', label: LIFE_TONES.red.range },
+    { value: 'none', label: 'Belum dilacak' },
 ];
 
 const LIFE_FILTER_ACTIVE = {
@@ -55,6 +56,7 @@ const LIFE_FILTER_ACTIVE = {
     green: 'bg-emerald-600 text-white',
     yellow: 'bg-amber-400 text-slate-900',
     red: 'bg-red-600 text-white',
+    none: 'bg-slate-500 text-white',
 };
 
 // Need (A), SS B, SS C, SS D ada di halaman detail tool & export Excel.
@@ -126,10 +128,11 @@ export default function Dashboard({ tools, racks, forecastMonths, lastUpdatedAt,
                     acc.lifeRed += tool.life_level === 'red' ? 1 : 0;
                     acc.lifeYellow += tool.life_level === 'yellow' ? 1 : 0;
                     acc.urgent += tool.status_info === 'ORDER' && tool.life_status === 'ORDER' ? 1 : 0;
+                    acc.lifeTracked += tool.life_tracked ? 1 : 0;
 
                     return acc;
                 },
-                { total: 0, order: 0, secure: 0, empty: 0, shortage: 0, lifeRed: 0, lifeYellow: 0, urgent: 0 },
+                { total: 0, order: 0, secure: 0, empty: 0, shortage: 0, lifeRed: 0, lifeYellow: 0, urgent: 0, lifeTracked: 0 },
             ),
         [tools],
     );
@@ -269,7 +272,7 @@ export default function Dashboard({ tools, racks, forecastMonths, lastUpdatedAt,
                     tone="amber"
                     label={`Life ${LIFE_TONES.yellow.range}`}
                     value={formatInt(kpi.lifeYellow)}
-                    hint="Perlu diperhatikan"
+                    hint={`Life dilacak: ${formatInt(kpi.lifeTracked)} dari ${formatInt(kpi.total)} tool`}
                     active={lifeLevel === 'yellow'}
                     onClick={() => changeLifeLevel(lifeLevel === 'yellow' ? 'ALL' : 'yellow')}
                 />

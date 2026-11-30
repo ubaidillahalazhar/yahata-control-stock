@@ -86,7 +86,7 @@ export default function UsageForm({ tools, initialToolId = null, onSuccess }) {
     const tool = useMemo(() => tools.find((item) => item.id === Number(data.tool_id)) ?? null, [tools, data.tool_id]);
     const qty = Math.max(0, Number.parseInt(data.qty, 10) || 0);
     const before = tool ? lifeOf(tool) : null;
-    const after = tool ? lifeSummary(tool.life_time, tool.life_used + qty) : null;
+    const after = tool ? lifeSummary(tool.life_time, tool.life_used + qty, tool.life_tracked !== false) : null;
     const clientUnusual = tool && qty > 0 ? unusualReason(qty, tool.life_time) : null;
     const needsConfirm = Boolean(clientUnusual || errors.confirm_unusual);
 
@@ -226,15 +226,25 @@ export function ResetLifeForm({ tool, onSuccess }) {
     return (
         <form onSubmit={submit} className="space-y-4">
             <div className="rounded-lg border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700">
-                Life terpakai saat ini <b className="tabular-nums">{formatInt(tool.life_used)}</b> pcs akan kembali ke{' '}
-                <b>0</b> mulai tanggal penggantian. Input pemakaian dengan tanggal sebelum itu dihitung milik tool lama.
+                {tool.life_tracked ? (
+                    <>
+                        Life terpakai saat ini <b className="tabular-nums">{formatInt(tool.life_used)}</b> pcs ditutup dan
+                        siklus baru mulai dari <b>0</b>.
+                    </>
+                ) : (
+                    <>
+                        Life tool ini mulai <b>dilacak dari 0</b>. Pakai hanya untuk tool yang benar-benar baru dipasang.
+                    </>
+                )}{' '}
+                Bila tanggalnya hari ini, pemakaian Machine Result sebelum jam ini dihitung milik tool lama.
                 <p className="mt-2 text-xs text-slate-500">
-                    Stok tidak berubah otomatis. Jika tool pengganti diambil dari stok, catat juga lewat Transaksi OUT.
+                    Penggantian di lapangan sebaiknya lewat form kerusakan (stok otomatis terpotong). Di sini stok tidak
+                    berubah.
                 </p>
             </div>
 
             <div className="grid gap-4 sm:grid-cols-2">
-                <Field label="Tanggal penggantian" required error={errors.usage_date}>
+                <Field label={tool.life_tracked ? 'Tanggal penggantian' : 'Tanggal mulai dilacak'} required error={errors.usage_date}>
                     <Input
                         type="date"
                         max={today()}
@@ -262,7 +272,7 @@ export function ResetLifeForm({ tool, onSuccess }) {
             </Field>
 
             <Button type="submit" variant="dark" size="lg" className="w-full" loading={processing}>
-                <RotateCcw className="size-5" /> Simpan Ganti Tool
+                <RotateCcw className="size-5" /> {tool.life_tracked ? 'Mulai Siklus Baru' : 'Aktifkan Life Time'}
             </Button>
         </form>
     );

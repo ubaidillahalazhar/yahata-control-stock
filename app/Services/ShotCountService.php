@@ -19,6 +19,8 @@ use Illuminate\Validation\ValidationException;
  *
  * - Laporan kerusakan REPLACE_NEW menutup siklus: snapshot life sistem, selisih counter vs
  *   sistem (positif → ADJUST, negatif → ditandai untuk ditinjau admin), lalu reset life.
+ * - Tool yang BELUM DILACAK: laporan Ganti Baru pertama hanya MENGAKTIFKAN life (mulai 0 pada
+ *   jam laporan). Tidak ada snapshot / selisih karena sistem belum punya angka pembanding.
  */
 final class ShotCountService
 {
@@ -52,10 +54,11 @@ final class ShotCountService
      */
     public function closeCycle(DamageReport $report, ToolsInventory $tool): void
     {
-        $report->system_shot_count = (int) $tool->life_used;
+        $tracked = $tool->isLifeTracked();
         $report->life_time_snapshot = (int) $tool->life_time;
+        $report->system_shot_count = $tracked ? (int) $tool->life_used : null;
 
-        if ($report->actual_shot_count !== null) {
+        if ($tracked && $report->actual_shot_count !== null) {
             $this->applyVariance($report);
         }
 
@@ -63,8 +66,9 @@ final class ShotCountService
             toolId: $tool->id,
             usageDate: $report->reported_at->toDateString(),
             picName: $report->operator_name,
-            notes: 'Ganti baru — '.$report->report_no,
+            notes: ($tracked ? 'Ganti baru — ' : 'Ganti baru (aktivasi life) — ').$report->report_no,
             damageReportId: $report->id,
+            usageAt: $report->reported_at->format('Y-m-d H:i:s'),
         );
     }
 
@@ -87,7 +91,11 @@ final class ShotCountService
                 'count_pending' => false,
                 'count_filled_at' => now(),
             ]);
-            $this->applyVariance($report);
+
+            // Laporan aktivasi (tool belum dilacak saat itu) tidak punya angka sistem → tanpa selisih.
+            if ($report->system_shot_count !== null) {
+                $this->applyVariance($report);
+            }
             $report->save();
 
             return $report;
@@ -95,11 +103,12 @@ final class ShotCountService
     }
 
     /**
-     * Tanggal pengecekan counter terakhir per tool (laporan kerusakan Ganti Baru).
-     * Baris import Excel bertanggal ≤ tanggal ini kemungkinan terhitung dobel → ditahan di preview.
+     * Waktu pengecekan counter terakhir per tool (laporan kerusakan Ganti Baru yang membandingkan
+     * counter dengan sistem). Baris import ≤ waktu ini sudah tercakup koreksi count → ditahan di preview.
+     * Laporan aktivasi (tool belum dilacak) tidak punya angka sistem → tidak menahan apa pun.
      *
      * @param  list<int>  $toolIds
-     * @return array<int, array{date: string, source: string}>
+     * @return array<int, array{date: string, at: string, source: string}>
      */
     public static function latestCheckpoints(array $toolIds): array
     {
@@ -112,10 +121,10 @@ final class ShotCountService
             if ($at === null) {
                 return;
             }
-            $date = substr($at, 0, 10);
+            $at = \Illuminate\Support\Carbon::parse($at)->format('Y-m-d H:i:s');
 
-            if (! isset($checkpoints[$toolId]) || $date > $checkpoints[$toolId]['date']) {
-                $checkpoints[$toolId] = ['date' => $date, 'source' => $source];
+            if (! isset($checkpoints[$toolId]) || $at > $checkpoints[$toolId]['at']) {
+                $checkpoints[$toolId] = ['date' => substr($at, 0, 10), 'at' => $at, 'source' => $source];
             }
         };
 

@@ -3,7 +3,7 @@ import { CircleCheck, Gauge, TriangleAlert } from 'lucide-react';
 import { useState } from 'react';
 import { Button, Card, CardHeader, Stat, cn } from '@/Components/ui';
 import { formatInt } from '@/lib/format';
-import { LIFE_TONES, lifeSummary } from '@/lib/life';
+import { lifeSummary, toneOf } from '@/lib/life';
 
 const heldCount = (row) => Object.keys(row.held_tools ?? {}).length;
 
@@ -45,13 +45,13 @@ export default function UsageImportReview({ preview, onClose }) {
         const extra = preview.rows
             .filter((row) => included.has(row.row) && row.problems.length === 0 && row.tool_ids.includes(tool.tool_id))
             .filter((row) => row.duplicate !== null || String(tool.tool_id) in (row.held_tools ?? {}))
-            .filter((row) => !tool.last_reset_date || row.usage_date >= tool.last_reset_date)
+            .filter((row) => tool.tracked && row.usage_at > tool.cycle_start_at)
             .reduce((sum, row) => sum + row.qty, 0);
 
         return {
             ...tool,
-            before: lifeSummary(tool.life_time, tool.life_used_before),
-            after: lifeSummary(tool.life_time, tool.life_used_after + extra),
+            before: lifeSummary(tool.life_time, tool.life_used_before, tool.tracked),
+            after: lifeSummary(tool.life_time, tool.life_used_after + extra, tool.tracked),
         };
     });
 
@@ -134,6 +134,13 @@ export default function UsageImportReview({ preview, onClose }) {
                 {formatInt(preview.summary.tools)} tool terdampak · total {formatInt(totalQty)} pcs per tool dari baris yang
                 ditulis.
             </p>
+            {preview.summary.untracked_tools > 0 && (
+                <p className="border-b border-slate-200 bg-slate-50 px-4 py-2 text-xs text-slate-600">
+                    {formatInt(preview.summary.untracked_tools)} dari {formatInt(preview.summary.tools)} tool{' '}
+                    <b>belum dilacak</b>: datanya tetap disimpan (riwayat & Actual) tetapi tidak menambah life sampai
+                    tool diganti lewat form kerusakan.
+                </p>
+            )}
             {(preview.summary.before_start_rows > 0 || preview.summary.zero_rows > 0) && (
                 <p className="border-b border-slate-200 px-4 py-2 text-xs text-slate-500">
                     Diabaikan: {formatInt(preview.summary.before_start_rows)} baris End sebelum {preview.start_label}
@@ -230,10 +237,18 @@ export default function UsageImportReview({ preview, onClose }) {
                                         )}
                                         {row.problems.length === 0 && !row.counts_toward_life && (
                                             <p className="mt-1 text-slate-500">
-                                                Sebelum Ganti Tool terakhir — tidak menambah life tool sekarang (tetap
-                                                masuk Actual).
+                                                Tool belum dilacak / sebelum Ganti Tool terakhir — tidak menambah life
+                                                (tetap tersimpan sebagai riwayat & Actual).
                                             </p>
                                         )}
+                                        {row.problems.length === 0 &&
+                                            row.counts_toward_life &&
+                                            row.counting_tools < row.tools_count && (
+                                                <p className="mt-1 text-slate-500">
+                                                    Menambah life {formatInt(row.counting_tools)} dari{' '}
+                                                    {formatInt(row.tools_count)} tool (sisanya belum dilacak).
+                                                </p>
+                                            )}
                                     </td>
                                 </tr>
                             );
@@ -304,18 +319,17 @@ export default function UsageImportReview({ preview, onClose }) {
                                             <p className="font-mono text-[13px] font-bold">{tool.tools_name_yes}</p>
                                             <p className="text-xs text-slate-500">
                                                 {tool.tools_name} · {tool.machine_name}
-                                                {tool.last_reset_date &&
-                                                    ` · Ganti Tool terakhir ${tool.last_reset_date.split('-').reverse().join('/')}`}
+                                                {tool.cycle_start_display && ` · dilacak sejak ${tool.cycle_start_display}`}
                                             </p>
                                         </td>
                                         <td className="px-3 py-2 text-right tabular-nums">{formatInt(tool.life_time)}</td>
-                                        <td className={cn('px-3 py-2 text-right tabular-nums', LIFE_TONES[tool.before.level].text)}>
+                                        <td className={cn('px-3 py-2 text-right tabular-nums', toneOf(tool.before.level).text)}>
                                             {tool.before.percent}%
                                         </td>
                                         <td
                                             className={cn(
                                                 'px-3 py-2 text-right font-bold tabular-nums',
-                                                LIFE_TONES[tool.after.level].text,
+                                                toneOf(tool.after.level).text,
                                             )}
                                         >
                                             {tool.after.percent}%
@@ -329,7 +343,7 @@ export default function UsageImportReview({ preview, onClose }) {
                                                     {tool.before.status} → {tool.after.status}
                                                 </span>
                                             ) : (
-                                                <span className={LIFE_TONES[tool.after.level].text}>{tool.after.status}</span>
+                                                <span className={toneOf(tool.after.level).text}>{tool.after.status}</span>
                                             )}
                                         </td>
                                     </tr>

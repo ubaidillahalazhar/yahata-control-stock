@@ -30,7 +30,8 @@ use Throwable;
  *    dengan jumlah berbeda → baris lama dibatalkan & diganti; jumlah sama → tidak ditulis ulang.
  *    Baris End dengan jam berbeda tetap terpisah (4 baris End di satu hari = 4 baris pemakaian).
  *  - Baris salah untuk mesin yang ada di master → tidak ada yang dimasukkan (all-or-nothing).
- *  - Tool + tanggal ≤ counter laporan kerusakan Ganti Baru ditahan, kecuali dicentang saat review.
+ *  - Tool + jam ≤ counter laporan kerusakan Ganti Baru ditahan, kecuali dicentang saat review.
+ *  - Tool belum dilacak: baris tetap disimpan (riwayat & Actual) tetapi tidak menambah life.
  */
 final class UsageImportService
 {
@@ -282,12 +283,12 @@ final class UsageImportService
                 };
             }
 
-            $row['counts_toward_life'] = $row['usage_date'] !== null && array_reduce(
+            // Berapa tool yang life-nya benar-benar bertambah (dilacak & setelah awal siklus).
+            $row['counting_tools'] = $row['usage_date'] === null ? 0 : count(array_filter(
                 $row['tool_ids'],
-                fn (bool $carry, int $toolId): bool => $carry || ($projection[$toolId]['last_reset_date'] ?? null) === null
-                    || $row['usage_date'] >= $projection[$toolId]['last_reset_date'],
-                false,
-            );
+                fn (int $toolId): bool => ToolLifeService::countsInCycle($projection[$toolId]['cycle_start'] ?? null, $row['usage_date'], $row['usage_at']),
+            ));
+            $row['counts_toward_life'] = $row['counting_tools'] > 0;
         }
         unset($row);
 
@@ -319,7 +320,9 @@ final class UsageImportService
                 'life_time' => (int) $toolsById[$toolId]->life_time,
                 'life_used_before' => $projection[$toolId]['life_used_before'],
                 'life_used_after' => $projection[$toolId]['life_used_after'],
-                'last_reset_date' => $projection[$toolId]['last_reset_date'],
+                'tracked' => $projection[$toolId]['tracked'],
+                'cycle_start_at' => self::cycleStartAt($projection[$toolId]['cycle_start']),
+                'cycle_start_display' => self::cycleStartDisplay($projection[$toolId]['cycle_start']),
             ], array_keys($byTool))),
             'summary' => [
                 'end_rows' => count($parsed),
@@ -333,8 +336,26 @@ final class UsageImportService
                 'before_start_rows' => $beforeStart,
                 'zero_rows' => $zeroRows,
                 'tools' => count($byTool),
+                'untracked_tools' => count(array_filter($projection, fn (array $tool): bool => ! $tool['tracked'])),
             ],
         ];
+    }
+
+    /** Awal siklus sebagai "Y-m-d H:i:s" untuk perbandingan di browser (RESET tanpa jam → awal hari). */
+    private static function cycleStartAt(?array $cycle): ?string
+    {
+        return $cycle === null ? null : ($cycle['at'] ?? $cycle['date'].' 00:00:00');
+    }
+
+    private static function cycleStartDisplay(?array $cycle): ?string
+    {
+        if ($cycle === null) {
+            return null;
+        }
+
+        return $cycle['at'] !== null
+            ? CarbonImmutable::parse($cycle['at'])->format('d/m/Y H:i')
+            : CarbonImmutable::parse($cycle['date'])->format('d/m/Y');
     }
 
     /**
@@ -426,8 +447,8 @@ final class UsageImportService
     }
 
     /**
-     * Tahan tool + tanggal ≤ pengecekan counter terakhir (laporan kerusakan Ganti Baru):
-     * pemakaian sampai tanggal itu sudah tercakup angka counter → kemungkinan terhitung dobel.
+     * Tahan tool + jam ≤ pengecekan counter terakhir (laporan kerusakan Ganti Baru):
+     * pemakaian sampai saat itu sudah tercakup angka counter → kemungkinan terhitung dobel.
      *
      * @param  list<array<string, mixed>>  $rows
      * @return list<array<string, mixed>>
@@ -456,8 +477,8 @@ final class UsageImportService
             foreach ($row['tool_ids'] as $toolId) {
                 $checkpoint = $checkpoints[$toolId] ?? null;
 
-                if ($checkpoint !== null && $row['usage_date'] <= $checkpoint['date']) {
-                    $row['held_tools'][$toolId] = CarbonImmutable::parse($checkpoint['date'])->format('d/m/Y');
+                if ($checkpoint !== null && $row['usage_at'] <= $checkpoint['at']) {
+                    $row['held_tools'][$toolId] = CarbonImmutable::parse($checkpoint['at'])->format('d/m/Y H:i');
                 }
             }
         }

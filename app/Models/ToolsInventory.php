@@ -26,6 +26,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property int $current_stock
  * @property int $life_time
  * @property int $life_used  Cache total pemakaian sejak reset terakhir (lihat ToolLifeService)
+ * @property ?\Illuminate\Support\Carbon $life_started_at  Awal siklus sekarang; null = belum dilacak
  * @property array<int, float> $forecasts
  * @property array<int, string|null>|null $forecast_months
  * @property int $lead_time_days
@@ -64,6 +65,7 @@ class ToolsInventory extends Model
             'current_stock' => 'integer',
             'life_time' => 'integer',
             'life_used' => 'integer',
+            'life_started_at' => 'datetime',
             'lead_time_days' => 'integer',
             'forecasts' => 'array',
             'forecast_months' => 'array',
@@ -88,11 +90,17 @@ class ToolsInventory extends Model
     /**
      * Ringkasan life time: terpakai, sisa, persentase, warna & Status Life.
      *
-     * @return array{life_used: int, life_remaining: int, life_over: int, life_usage_percent: float, life_level: string, life_status: string}
+     * @return array{life_tracked: bool, life_used: int, life_remaining: int, life_over: int, life_usage_percent: float, life_level: string, life_status: string}
      */
     public function lifeSummary(): array
     {
-        return ToolLifeService::summary((int) $this->life_time, (int) $this->life_used);
+        return ToolLifeService::summary((int) $this->life_time, (int) $this->life_used, $this->isLifeTracked());
+    }
+
+    /** Life baru dilacak setelah tool diganti lewat form (atau diaktifkan manual oleh admin). */
+    public function isLifeTracked(): bool
+    {
+        return $this->life_started_at !== null;
     }
 
     public function usageLogs(): HasMany
