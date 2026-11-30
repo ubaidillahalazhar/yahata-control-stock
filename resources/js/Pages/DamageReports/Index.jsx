@@ -1,6 +1,6 @@
 import { Link, router, usePage } from '@inertiajs/react';
-import { ClipboardList, Filter, Printer, ScanLine, X } from 'lucide-react';
-import { useState } from 'react';
+import { Check, ChevronDown, ClipboardList, Printer, ScanLine, Search, X } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import Pagination from '@/Components/Pagination';
 import { Button, Card, EmptyState, Field, Input, Select, cn } from '@/Components/ui';
 import AppLayout from '@/Layouts/AppLayout';
@@ -16,17 +16,44 @@ const EMPTY_FILTERS = {
     action: '',
     operator: '',
     search: '',
+    tool_id: '',
     count: '',
     review: '',
 };
 
-export default function Index({ reports, summary, filters, reasons, actions, attention = {} }) {
+export default function Index({ reports, filters, reasons, actions, attention = {}, tools = [] }) {
     const isAdmin = Boolean(usePage().props.auth?.user?.is_admin);
     const [form, setForm] = useState({ ...EMPTY_FILTERS, ...filters });
-    const set = (key) => (event) => setForm((prev) => ({ ...prev, [key]: event.target.value }));
+    const debounceRef = useRef(null);
+
+    useEffect(() => {
+        return () => {
+            if (debounceRef.current) clearTimeout(debounceRef.current);
+        };
+    }, []);
 
     const apply = (next = form) => {
+        if (debounceRef.current) clearTimeout(debounceRef.current);
         router.get('/damage-reports', cleanParams(next), { preserveState: true, preserveScroll: true, replace: true });
+    };
+
+    const scheduleApply = (next) => {
+        if (debounceRef.current) clearTimeout(debounceRef.current);
+        debounceRef.current = setTimeout(() => {
+            apply(next);
+        }, 400);
+    };
+
+    const setAndApply = (key) => (event) => {
+        const next = { ...form, [key]: event.target.value };
+        setForm(next);
+        apply(next);
+    };
+
+    const setAndDebouncedApply = (key) => (event) => {
+        const next = { ...form, [key]: event.target.value };
+        setForm(next);
+        scheduleApply(next);
     };
 
     const submit = (event) => {
@@ -45,27 +72,8 @@ export default function Index({ reports, summary, filters, reasons, actions, att
         apply(next);
     };
 
-    const totalReports = Object.values(summary).reduce((sum, item) => sum + item.reports, 0);
-
     const content = (
         <>
-            <section className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
-                {reasons.map((reason) => {
-                    const item = summary[reason.value] ?? { reports: 0, qty: 0 };
-
-                    return (
-                        <Card key={reason.value} className="border-l-4 border-l-red-600 p-4">
-                            <p className="text-xs font-bold tracking-wide text-slate-500 uppercase">{reason.label}</p>
-                            <p className="mt-1 text-2xl font-extrabold tabular-nums">{formatInt(item.reports)}</p>
-                            <p className="text-xs text-slate-500">
-                                laporan · {formatInt(item.qty)} pcs diganti
-                                {totalReports > 0 && ` · ${Math.round((item.reports / totalReports) * 100)}%`}
-                            </p>
-                        </Card>
-                    );
-                })}
-            </section>
-
             <AttentionFilters
                 attention={attention}
                 active={form}
@@ -76,19 +84,19 @@ export default function Index({ reports, summary, filters, reasons, actions, att
                 }}
             />
 
-            <Card>
+            <Card className="overflow-visible">
                 <form
                     onSubmit={submit}
                     className="grid gap-3 border-b border-slate-200 p-4 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-8"
                 >
                     <Field label="Dari">
-                        <Input type="date" value={form.date_from} onChange={set('date_from')} />
+                        <Input type="date" value={form.date_from} onChange={setAndApply('date_from')} />
                     </Field>
                     <Field label="Sampai">
-                        <Input type="date" value={form.date_to} onChange={set('date_to')} />
+                        <Input type="date" value={form.date_to} onChange={setAndApply('date_to')} />
                     </Field>
                     <Field label="Shift">
-                        <Select value={form.shift} onChange={set('shift')}>
+                        <Select value={form.shift} onChange={setAndApply('shift')}>
                             <option value="">Semua</option>
                             {[1, 2, 3].map((shift) => (
                                 <option key={shift} value={shift}>
@@ -98,7 +106,7 @@ export default function Index({ reports, summary, filters, reasons, actions, att
                         </Select>
                     </Field>
                     <Field label="Alasan">
-                        <Select value={form.damage_reason} onChange={set('damage_reason')}>
+                        <Select value={form.damage_reason} onChange={setAndApply('damage_reason')}>
                             <option value="">Semua</option>
                             {reasons.map((reason) => (
                                 <option key={reason.value} value={reason.value}>
@@ -108,7 +116,7 @@ export default function Index({ reports, summary, filters, reasons, actions, att
                         </Select>
                     </Field>
                     <Field label="Tindakan">
-                        <Select value={form.action} onChange={set('action')}>
+                        <Select value={form.action} onChange={setAndApply('action')}>
                             <option value="">Semua</option>
                             {actions.map((action) => (
                                 <option key={action.value} value={action.value}>
@@ -118,30 +126,54 @@ export default function Index({ reports, summary, filters, reasons, actions, att
                         </Select>
                     </Field>
                     <Field label="Operator">
-                        <Input value={form.operator} onChange={set('operator')} placeholder="Nama" />
+                        <Input value={form.operator} onChange={setAndDebouncedApply('operator')} placeholder="Nama" />
                     </Field>
                     <Field label="Cari" className="xl:col-span-2">
-                        <Input
-                            value={form.search}
-                            onChange={set('search')}
-                            placeholder="No. laporan / Tools Name YES / mesin"
+                        <ToolSearchCombobox
+                            tools={tools}
+                            selectedToolId={form.tool_id}
+                            searchText={form.search}
+                            onSelectTool={(tool) => {
+                                const next = {
+                                    ...form,
+                                    tool_id: String(tool.id),
+                                    search: '',
+                                };
+                                setForm(next);
+                                apply(next);
+                            }}
+                            onChangeSearch={(text) => {
+                                const next = {
+                                    ...form,
+                                    tool_id: '',
+                                    search: text,
+                                };
+                                setForm(next);
+                                scheduleApply(next);
+                            }}
+                            onClear={() => {
+                                const next = {
+                                    ...form,
+                                    tool_id: '',
+                                    search: '',
+                                };
+                                setForm(next);
+                                apply(next);
+                            }}
                         />
                     </Field>
                     <div className="flex flex-wrap items-center gap-2 sm:col-span-2 lg:col-span-4 xl:col-span-8">
-                        <Button type="submit" size="sm">
-                            <Filter className="size-4" /> Terapkan
-                        </Button>
-                        <Button variant="ghost" size="sm" onClick={reset}>
+                        <Button type="button" variant="ghost" size="sm" onClick={reset}>
                             <X className="size-4" /> Reset
                         </Button>
                         <span className="mx-1 h-5 w-px bg-slate-200" />
-                        <Button variant="outline" size="xs" onClick={() => quickRange(0)}>
+                        <Button type="button" variant="outline" size="xs" onClick={() => quickRange(0)}>
                             Hari ini
                         </Button>
-                        <Button variant="outline" size="xs" onClick={() => quickRange(6)}>
+                        <Button type="button" variant="outline" size="xs" onClick={() => quickRange(6)}>
                             7 hari
                         </Button>
-                        <Button variant="outline" size="xs" onClick={() => quickRange(29)}>
+                        <Button type="button" variant="outline" size="xs" onClick={() => quickRange(29)}>
                             30 hari
                         </Button>
                     </div>
@@ -328,6 +360,171 @@ export default function Index({ reports, summary, filters, reasons, actions, att
             </div>
             {content}
         </PicLayout>
+    );
+}
+
+/** Combobox pencarian berbasis master Item Tooling dengan fallback teks bebas. */
+function ToolSearchCombobox({ tools, selectedToolId, searchText, onSelectTool, onChangeSearch, onClear }) {
+    const containerRef = useRef(null);
+    const [open, setOpen] = useState(false);
+    const [highlightIndex, setHighlightIndex] = useState(-1);
+
+    const selectedTool = useMemo(
+        () => tools.find((tool) => String(tool.id) === String(selectedToolId)) ?? null,
+        [tools, selectedToolId],
+    );
+
+    const [query, setQuery] = useState(() => selectedTool?.tools_name_yes ?? searchText ?? '');
+
+    useEffect(() => {
+        if (selectedTool) {
+            setQuery(selectedTool.tools_name_yes);
+        } else {
+            setQuery(searchText ?? '');
+        }
+    }, [selectedTool, searchText]);
+
+    useEffect(() => {
+        const handleOutsideClick = (event) => {
+            if (containerRef.current && !containerRef.current.contains(event.target)) {
+                setOpen(false);
+                setHighlightIndex(-1);
+            }
+        };
+        document.addEventListener('mousedown', handleOutsideClick);
+        return () => document.removeEventListener('mousedown', handleOutsideClick);
+    }, []);
+
+    const filteredTools = useMemo(() => {
+        const keyword = query.trim().toLowerCase();
+        if (!keyword || (selectedTool && keyword === selectedTool.tools_name_yes.toLowerCase())) {
+            return tools;
+        }
+        return tools.filter((tool) => {
+            const name = (tool.tools_name_yes ?? '').toLowerCase();
+            const machine = (tool.machine_name ?? '').toLowerCase();
+            const rack = (tool.rack_location ?? '').toLowerCase();
+            return name.includes(keyword) || machine.includes(keyword) || rack.includes(keyword);
+        });
+    }, [tools, query, selectedTool]);
+
+    const handleSelect = (tool) => {
+        setQuery(tool.tools_name_yes);
+        setOpen(false);
+        setHighlightIndex(-1);
+        onSelectTool(tool);
+    };
+
+    const handleKeyDown = (event) => {
+        if (!open && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
+            setOpen(true);
+            return;
+        }
+        if (!open) return;
+
+        if (event.key === 'ArrowDown') {
+            event.preventDefault();
+            setHighlightIndex((prev) => (prev + 1 < filteredTools.length ? prev + 1 : 0));
+        } else if (event.key === 'ArrowUp') {
+            event.preventDefault();
+            setHighlightIndex((prev) => (prev - 1 >= 0 ? prev - 1 : filteredTools.length - 1));
+        } else if (event.key === 'Enter' && highlightIndex >= 0 && filteredTools[highlightIndex]) {
+            event.preventDefault();
+            handleSelect(filteredTools[highlightIndex]);
+        } else if (event.key === 'Escape') {
+            setOpen(false);
+            setHighlightIndex(-1);
+        }
+    };
+
+    return (
+        <div ref={containerRef} className="relative">
+            <div className="relative flex items-center">
+                <Search className="pointer-events-none absolute left-2.5 size-3.5 text-slate-400" />
+                <input
+                    type="text"
+                    value={query}
+                    onFocus={() => setOpen(true)}
+                    onChange={(event) => {
+                        const val = event.target.value;
+                        setQuery(val);
+                        setOpen(true);
+                        setHighlightIndex(-1);
+                        onChangeSearch(val);
+                    }}
+                    onKeyDown={handleKeyDown}
+                    placeholder="Pilih Item Tooling / No. laporan"
+                    className={cn(
+                        'w-full rounded-lg border bg-white py-1.5 pr-14 pl-8 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:ring-2 focus:ring-blue-600/20 focus:outline-none',
+                        selectedTool ? 'border-blue-600 font-mono text-xs font-bold' : 'border-slate-300',
+                    )}
+                />
+                <div className="absolute right-1.5 flex items-center gap-0.5">
+                    {query && (
+                        <button
+                            type="button"
+                            onClick={() => {
+                                setQuery('');
+                                setOpen(false);
+                                setHighlightIndex(-1);
+                                onClear();
+                            }}
+                            title="Hapus pilihan"
+                            className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                        >
+                            <X className="size-3.5" />
+                        </button>
+                    )}
+                    <button
+                        type="button"
+                        onClick={() => setOpen((prev) => !prev)}
+                        tabIndex={-1}
+                        className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                    >
+                        <ChevronDown className={cn('size-3.5 transition-transform', open && 'rotate-180')} />
+                    </button>
+                </div>
+            </div>
+
+            {open && (
+                <div className="absolute right-0 left-0 z-30 mt-1 max-h-64 overflow-y-auto rounded-lg border border-slate-200 bg-white py-1 shadow-lg">
+                    {filteredTools.length === 0 ? (
+                        <div className="px-3 py-2.5 text-xs text-slate-500">
+                            Item tooling tidak ditemukan. Mencari sebagai teks bebas...
+                        </div>
+                    ) : (
+                        filteredTools.map((tool, idx) => {
+                            const isSelected = String(tool.id) === String(selectedToolId);
+                            const isHighlighted = idx === highlightIndex;
+
+                            return (
+                                <button
+                                    key={tool.id}
+                                    type="button"
+                                    onClick={() => handleSelect(tool)}
+                                    onMouseEnter={() => setHighlightIndex(idx)}
+                                    className={cn(
+                                        'flex w-full items-center justify-between gap-2 px-3 py-2 text-left transition',
+                                        isHighlighted ? 'bg-blue-50' : 'hover:bg-slate-50',
+                                        isSelected && 'bg-blue-50/80',
+                                    )}
+                                >
+                                    <div className="min-w-0">
+                                        <p className="truncate font-mono text-xs font-bold text-slate-900">
+                                            {tool.tools_name_yes}
+                                        </p>
+                                        <p className="truncate text-[11px] text-slate-500">
+                                            {tool.machine_name ?? '—'} · Rak {tool.rack_location ?? '—'}
+                                        </p>
+                                    </div>
+                                    {isSelected && <Check className="size-4 shrink-0 text-blue-600" />}
+                                </button>
+                            );
+                        })
+                    )}
+                </div>
+            )}
+        </div>
     );
 }
 
