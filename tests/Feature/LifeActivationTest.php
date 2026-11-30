@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\DamageReport;
 use App\Models\ToolsInventory;
 use App\Models\ToolUsageLog;
+use App\Models\UsageImportBatch;
 use App\Models\User;
 use App\Services\ToolLifeService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -66,6 +67,13 @@ class LifeActivationTest extends TestCase
     /** Upload Machine Result berisi baris End (jam lengkap) untuk mesin + part tool ini, lalu terapkan. */
     private function importEnds(array $ends, string $startDate = '2026-11-01'): void
     {
+        $this->post('/sync/usage-preview', ['start_date' => $startDate, 'usage_file' => $this->importFile($ends)])
+            ->assertSessionHasNoErrors();
+        $this->post('/sync/usage-apply', ['token' => session('usage_preview')['token']])->assertSessionHasNoErrors();
+    }
+
+    private function importFile(array $ends): UploadedFile
+    {
         $rows = [['Machine Name', 'Input Date', 'Start/End', 'Input User', 'Operator', 'J/O No.', 'Lot No.', 'Part No.', "Result Q'ty (Pcs)"]];
 
         foreach ($ends as $i => [$at, $qty]) {
@@ -88,21 +96,16 @@ class LifeActivationTest extends TestCase
         (new Xlsx($spreadsheet))->save($path);
         $this->files[] = $path;
 
-        $this->post('/sync/usage-preview', ['start_date' => $startDate, 'usage_file' => new UploadedFile($path, 'mr.xlsx', null, null, true)])
-            ->assertSessionHasNoErrors();
-        $this->post('/sync/usage-apply', ['token' => session('usage_preview')['token']])->assertSessionHasNoErrors();
+        return new UploadedFile($path, 'mr.xlsx', null, null, true);
     }
 
     #[Test]
-    public function a_new_tool_is_not_tracked_and_its_usage_is_only_history(): void
+    public function a_new_tool_is_not_tracked(): void
     {
-        app(ToolLifeService::class)->recordUsage($this->tool->id, '2026-11-29', 150_000, 'Sari');
-
         $this->tool->refresh();
         $this->assertFalse($this->tool->isLifeTracked());
-        $this->assertSame(0, $this->tool->life_used, 'Tidak menambah life');
+        $this->assertSame(0, $this->tool->life_used);
         $this->assertSame('UNTRACKED', $this->tool->lifeSummary()['life_status']);
-        $this->assertSame(150_000, ToolLifeService::monthlyActuals($this->tool->id, ['2026-11'])['2026-11']['actual_qty'], 'Tetap masuk Actual');
 
         $this->get('/')->assertInertia(fn ($page) => $page
             ->where('tools.0.life_tracked', false)
@@ -144,17 +147,65 @@ class LifeActivationTest extends TestCase
         ]);
 
         $this->assertSame(5_000, $this->tool->fresh()->life_used);
-        $this->assertSame(10_000, ToolLifeService::monthlyActuals($this->tool->id, ['2026-11'])['2026-11']['actual_qty'], 'Semua tetap jadi Actual');
+        $this->assertSame(5_000, ToolLifeService::monthlyActuals($this->tool->id, ['2026-11'])['2026-11']['actual_qty'], 'Baris sebelum aktivasi tidak dicatat');
+        $this->assertSame(2, ToolUsageLog::query()->where('type', 'USAGE')->count());
     }
 
     #[Test]
-    public function import_preview_flags_untracked_tools(): void
+    public function machine_result_rows_of_inactive_tools_are_not_recorded(): void
     {
         $this->travelTo('2026-11-30 18:00:00');
+        $file = $this->importFile([['30/11/2026 09:00', 2_000]]);
+
+        $this->post('/sync/usage-preview', ['start_date' => '2026-11-01', 'usage_file' => $file])->assertSessionHasNoErrors();
+        $preview = session('usage_preview');
+        $this->assertSame('inactive', $preview['rows'][0]['status']);
+        $this->assertSame(1, $preview['summary']['inactive_rows']);
+        $this->assertSame(1, $preview['summary']['inactive_tools']);
+        $this->assertSame(0, $preview['summary']['new_rows']);
+
+        $this->post('/sync/usage-apply', ['token' => $preview['token']])->assertSessionHasErrors('usage_import');
+        $this->assertSame(0, ToolUsageLog::query()->where('type', 'USAGE')->count(), 'Tidak masuk riwayat');
+    }
+
+    #[Test]
+    public function only_active_tools_of_a_machine_and_part_are_recorded(): void
+    {
+        $other = ToolsInventory::factory()->create(['machine_name' => 'CBP-136 (BF-01)', 'part_no' => '983951-09011-C', 'life_time' => 200_000]);
+        $this->activateLife($this->tool, '2026-11-01 00:00:00');
+        $this->travelTo('2026-11-30 18:00:00');
+
         $this->importEnds([['30/11/2026 09:00', 2_000]]);
 
-        $this->assertSame(0, $this->tool->fresh()->life_used);
-        $this->assertDatabaseHas('tool_usage_logs', ['tool_id' => $this->tool->id, 'qty' => 2_000, 'source' => 'machine_result']);
+        $this->assertSame(2_000, $this->tool->fresh()->life_used);
+        $this->assertSame(0, ToolUsageLog::query()->where('tool_id', $other->id)->count());
+        $this->assertSame(1, UsageImportBatch::query()->count());
+    }
+
+    #[Test]
+    public function manual_usage_is_rejected_until_life_is_active(): void
+    {
+        $this->post('/tool-usages', ['tool_id' => $this->tool->id, 'usage_date' => '2026-11-30', 'qty' => 500, 'pic_name' => 'Sari'])
+            ->assertSessionHasErrors('tool_id');
+        $this->assertSame(0, ToolUsageLog::query()->count());
+
+        $this->activateLife($this->tool, '2026-11-20 08:00:00');
+        $this->post('/tool-usages', ['tool_id' => $this->tool->id, 'usage_date' => '2026-11-19', 'qty' => 500, 'pic_name' => 'Sari'])
+            ->assertSessionHasErrors('usage_date');
+        $this->post('/tool-usages', ['tool_id' => $this->tool->id, 'usage_date' => '2026-11-20', 'qty' => 500, 'pic_name' => 'Sari'])
+            ->assertSessionHasNoErrors();
+        $this->assertSame(500, $this->tool->fresh()->life_used);
+    }
+
+    #[Test]
+    public function backdated_manual_activation_reminds_to_reupload(): void
+    {
+        $this->post("/tools/{$this->tool->id}/life-reset", ['usage_date' => '2026-11-20', 'pic_name' => 'Admin'])
+            ->assertSessionHas('success', fn (string $message): bool => str_contains($message, 'Upload ulang file Machine Result dengan mulai tanggal 20/11/2026'));
+
+        // Upload ulang sejak 20/11 → pemakaian sejak aktivasi masuk.
+        $this->importEnds([['21/11/2026 09:00', 3_000], ['19/11/2026 09:00', 9_000]], '2026-11-19');
+        $this->assertSame(3_000, $this->tool->fresh()->life_used);
     }
 
     #[Test]

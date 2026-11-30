@@ -201,7 +201,10 @@ final class UsageImportService
                 'qty' => $qty,
                 'qty_display' => $qty === null ? self::text($cells['qty']) : null,
                 'pic_name' => $pic,
+                // Semua tool mesin + part ini; tool_ids = yang dicatat (life aktif pada jam itu).
+                'all_tool_ids' => $matched->pluck('id')->all(),
                 'tool_ids' => $matched->pluck('id')->all(),
+                'inactive_tools' => 0,
                 'problems' => $problems,
                 'duplicate' => null,
                 'held_tools' => [],
@@ -238,7 +241,7 @@ final class UsageImportService
             ]);
         }
 
-        $parsed = self::markCounterOverlaps($parsed);
+        $parsed = self::markCounterOverlaps(self::onlyActiveTools($parsed));
         $valid = array_values(array_filter($parsed, fn (array $row): bool => $row['problems'] === []));
         $errorRows = count($parsed) - count($valid);
 
@@ -268,10 +271,12 @@ final class UsageImportService
         }
 
         $projection = $byTool === [] ? [] : $this->life->projectMachineResult($byTool, $existing);
+        $matchedToolIds = array_values(array_unique(array_merge([], ...array_column($valid, 'all_tool_ids'))));
         $toolsById = $tools->keyBy('id');
 
         foreach ($parsed as &$row) {
-            $row['tools_count'] = count($row['tool_ids']);
+            $row['tools_count'] = count($row['all_tool_ids']);
+            $row['recorded_tools'] = count($row['tool_ids']);
 
             if ($row['problems'] === []) {
                 $old = array_values(array_filter(array_map(
@@ -281,6 +286,8 @@ final class UsageImportService
 
                 $row['old_qty'] = $old[0] ?? null;
                 $row['status'] = match (true) {
+                    // Tidak ada tool dengan life aktif pada jam ini → baris tidak dicatat.
+                    $row['tool_ids'] === [] => 'inactive',
                     $old === [] => 'new',
                     count($old) === count($row['tool_ids']) && array_unique($old) === [$row['qty']] => 'same',
                     default => 'changed',
@@ -332,7 +339,7 @@ final class UsageImportService
                 'end_rows' => count($parsed),
                 'valid_rows' => count($valid),
                 'error_rows' => $errorRows,
-                'held_rows' => count(array_filter($valid, fn (array $row): bool => $row['duplicate'] !== null || $row['held_tools'] !== [])),
+                'held_rows' => count(array_filter($valid, fn (array $row): bool => $row['tool_ids'] !== [] && ($row['duplicate'] !== null || $row['held_tools'] !== []))),
                 'skipped_rows' => array_sum(array_column($skipped, 'end_rows')),
                 'new_rows' => count(array_filter($validRows, fn (array $row): bool => $row['status'] === 'new')),
                 'same_rows' => count(array_filter($validRows, fn (array $row): bool => $row['status'] === 'same')),
@@ -340,7 +347,9 @@ final class UsageImportService
                 'before_start_rows' => $beforeStart,
                 'zero_rows' => $zeroRows,
                 'tools' => count($byTool),
-                'untracked_tools' => count(array_filter($projection, fn (array $tool): bool => ! $tool['tracked'])),
+                'inactive_rows' => count(array_filter($validRows, fn (array $row): bool => $row['status'] === 'inactive')),
+                // Tool mesin + part di file yang tidak dicatat sama sekali (life belum aktif).
+                'inactive_tools' => count(array_diff($matchedToolIds, array_keys($byTool))),
             ],
         ];
     }
@@ -387,7 +396,10 @@ final class UsageImportService
 
             // Cek ulang laporan Ganti Baru terbaru (mungkin ada laporan baru sejak preview dibuat).
             $flaggedAtPreview = array_map(fn (array $row): array => array_keys($row['held_tools']), $cached['rows']);
-            $rows = self::markCounterOverlaps(array_map(fn (array $row): array => [...$row, 'held_tools' => []], $cached['rows']));
+            // Status life bisa berubah sejak preview (mis. ada Ganti Baru baru) → saring ulang tool aktif.
+            $rows = self::markCounterOverlaps(self::onlyActiveTools(
+                array_map(fn (array $row): array => [...$row, 'held_tools' => [], 'tool_ids' => $row['all_tool_ids']], $cached['rows']),
+            ));
 
             foreach ($rows as $i => $row) {
                 if (array_diff(array_keys($row['held_tools']), $flaggedAtPreview[$i]) !== [] && ! isset($include[$row['row']])) {
@@ -430,7 +442,9 @@ final class UsageImportService
             }
 
             if ($entries === []) {
-                throw ValidationException::withMessages(['usage_import' => 'Tidak ada baris yang dipilih untuk dimasukkan.']);
+                throw ValidationException::withMessages(['usage_import' => array_filter(array_column($rows, 'tool_ids')) === []
+                    ? 'Tidak ada pemakaian yang dicatat: life semua tool di file ini belum aktif (atau barisnya sebelum aktivasi).'
+                    : 'Tidak ada baris yang dipilih untuk dimasukkan.']);
             }
 
             $result = DB::transaction(function () use ($entries, $categories, $appliedBy, $cached): array {
@@ -468,6 +482,39 @@ final class UsageImportService
         } finally {
             $lock->release();
         }
+    }
+
+    /**
+     * Saring tool per baris End: hanya tool yang life-nya sudah aktif PADA JAM ITU (setelah aktivasi
+     * pertama lewat form kerusakan / admin). Tool belum aktif & pemakaian sebelum aktivasi tidak dicatat.
+     *
+     * @param  list<array<string, mixed>>  $rows
+     * @return list<array<string, mixed>>
+     */
+    private static function onlyActiveTools(array $rows): array
+    {
+        $toolIds = [];
+
+        foreach ($rows as $row) {
+            array_push($toolIds, ...$row['all_tool_ids']);
+        }
+
+        $starts = ToolLifeService::trackingStarts($toolIds);
+
+        foreach ($rows as &$row) {
+            if ($row['usage_date'] === null) {
+                continue; // baris bermasalah; ditolak lewat problems
+            }
+
+            $row['tool_ids'] = array_values(array_filter(
+                $row['all_tool_ids'],
+                fn (int $toolId): bool => ToolLifeService::countsInCycle($starts[$toolId] ?? null, $row['usage_date'], $row['usage_at']),
+            ));
+            $row['inactive_tools'] = count($row['all_tool_ids']) - count($row['tool_ids']);
+        }
+        unset($row);
+
+        return $rows;
     }
 
     /**

@@ -8,7 +8,7 @@ import { lifeSummary, toneOf } from '@/lib/life';
 const heldCount = (row) => Object.keys(row.held_tools ?? {}).length;
 
 /** Baris End ini punya tool yang ditahan (duplikat J/O + Lot, atau sudah tercakup laporan Ganti Baru). */
-const isHeld = (row) => row.duplicate !== null || heldCount(row) > 0;
+const isHeld = (row) => row.tool_ids.length > 0 && (row.duplicate !== null || heldCount(row) > 0);
 
 /**
  * Review hasil upload Machine Result sebelum diterapkan.
@@ -134,11 +134,13 @@ export default function UsageImportReview({ preview, onClose }) {
                 {formatInt(preview.summary.tools)} tool terdampak · total {formatInt(totalQty)} pcs per tool dari baris yang
                 ditulis.
             </p>
-            {preview.summary.untracked_tools > 0 && (
+            {(preview.summary.inactive_tools > 0 || preview.summary.inactive_rows > 0) && (
                 <p className="border-b border-slate-200 bg-slate-50 px-4 py-2 text-xs text-slate-600">
-                    {formatInt(preview.summary.untracked_tools)} dari {formatInt(preview.summary.tools)} tool{' '}
-                    <b>belum dilacak</b>: datanya tetap disimpan (riwayat & Actual) tetapi tidak menambah life sampai
-                    tool diganti lewat form kerusakan.
+                    Dilewati karena <b>life belum aktif</b>: {formatInt(preview.summary.inactive_tools)} tool
+                    {preview.summary.inactive_rows > 0 &&
+                        ` · ${formatInt(preview.summary.inactive_rows)} baris End tanpa tool aktif`}
+                    . Pemakaian hanya dicatat setelah tool diganti lewat form kerusakan (Ganti Baru), mulai dari jam
+                    penggantian.
                 </p>
             )}
             {(preview.summary.before_start_rows > 0 || preview.summary.zero_rows > 0) && (
@@ -185,7 +187,8 @@ export default function UsageImportReview({ preview, onClose }) {
                                     <td className="px-3 py-2">
                                         <p className="font-bold">{row.machine_name}</p>
                                         <p className="font-mono text-xs text-slate-500">
-                                            {row.part_no} · {formatInt(row.tools_count)} tool
+                                            {row.part_no} · {formatInt(row.recorded_tools ?? row.tools_count)} dari{' '}
+                                            {formatInt(row.tools_count)} tool dicatat
                                         </p>
                                     </td>
                                     <td className={cn('px-3 py-2 whitespace-nowrap', cellError('input_date'))}>
@@ -235,18 +238,17 @@ export default function UsageImportReview({ preview, onClose }) {
                                         ) : (
                                             <RowStatus row={row} />
                                         )}
-                                        {row.problems.length === 0 && !row.counts_toward_life && (
+                                        {row.problems.length === 0 && row.status !== 'inactive' && row.inactive_tools > 0 && (
                                             <p className="mt-1 text-slate-500">
-                                                Tool belum dilacak / sebelum Ganti Tool terakhir — tidak menambah life
-                                                (tetap tersimpan sebagai riwayat & Actual).
+                                                {formatInt(row.inactive_tools)} tool dilewati — life belum aktif pada jam ini.
                                             </p>
                                         )}
                                         {row.problems.length === 0 &&
-                                            row.counts_toward_life &&
-                                            row.counting_tools < row.tools_count && (
+                                            row.status !== 'inactive' &&
+                                            row.counting_tools < row.recorded_tools && (
                                                 <p className="mt-1 text-slate-500">
-                                                    Menambah life {formatInt(row.counting_tools)} dari{' '}
-                                                    {formatInt(row.tools_count)} tool (sisanya belum dilacak).
+                                                    {formatInt(row.recorded_tools - row.counting_tools)} tool: sebelum Ganti
+                                                    Tool terakhir — masuk riwayat siklus lama, tidak menambah life sekarang.
                                                 </p>
                                             )}
                                     </td>
@@ -379,6 +381,10 @@ export default function UsageImportReview({ preview, onClose }) {
 }
 
 function RowStatus({ row }) {
+    if (row.status === 'inactive') {
+        return <span className="font-semibold text-slate-500">Dilewati — life tool belum aktif</span>;
+    }
+
     if (row.status === 'same') {
         return <span className="font-semibold text-slate-500">Update (sama) — dilewati</span>;
     }

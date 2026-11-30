@@ -349,6 +349,60 @@ final class ToolLifeService
     }
 
     /**
+     * Awal pelacakan life = aktivasi PERTAMA (RESET aktif paling awal) per tool. Pemakaian hanya
+     * dicatat setelah titik ini; tool tanpa RESET aktif (belum dilacak) tidak ada di hasil.
+     *
+     * @param  list<int>  $toolIds
+     * @return array<int, array{date: string, at: ?string, id: int}>
+     */
+    public static function trackingStarts(array $toolIds): array
+    {
+        $starts = [];
+
+        foreach (array_chunk(array_values(array_unique($toolIds)), 500) as $chunk) {
+            ToolUsageLog::query()->active()
+                ->whereIn('tool_id', $chunk)
+                ->where('type', UsageType::Reset->value)
+                ->orderBy('usage_date')->orderBy('id')
+                ->get(['id', 'tool_id', 'usage_date', 'usage_at'])
+                ->each(function (ToolUsageLog $reset) use (&$starts): void {
+                    $starts[$reset->tool_id] ??= [
+                        'date' => $reset->usage_date->toDateString(),
+                        'at' => $reset->usage_at?->format('Y-m-d H:i:s'),
+                        'id' => $reset->id,
+                    ];
+                });
+        }
+
+        return $starts;
+    }
+
+    /**
+     * Input pemakaian manual hanya untuk tool yang life-nya sudah aktif, dan tidak sebelum tanggal aktivasi.
+     *
+     * @throws ValidationException
+     */
+    public static function assertCanRecord(int $toolId, string $usageDate, string $field = 'tool_id'): void
+    {
+        $start = self::trackingStarts([$toolId])[$toolId] ?? null;
+
+        if ($start === null) {
+            throw ValidationException::withMessages([
+                $field => 'Life tool ini belum aktif, jadi pemakaiannya belum dicatat. Aktifkan dulu lewat form kerusakan (Ganti Baru).',
+            ]);
+        }
+
+        if ($usageDate < $start['date']) {
+            throw ValidationException::withMessages([
+                'usage_date' => sprintf(
+                    'Life tool ini baru aktif sejak %s. Pemakaian sebelum tanggal itu tidak dicatat.',
+                    Carbon::parse($start['date'])->format('d/m/Y'),
+                ),
+            ]);
+        }
+    }
+
+    /**
      * Apakah pemakaian ini menambah life siklus sekarang (aturan yang sama dengan recalculate()).
      * Baris tanpa id (preview) dianggap lebih baru dari RESET bertanggal sama.
      *

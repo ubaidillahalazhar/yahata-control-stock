@@ -15,6 +15,7 @@ use App\Services\ToolLifeService;
 use App\Services\UsageAnomalyService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
@@ -81,6 +82,9 @@ class ToolUsageController extends Controller
 
     public function store(StoreToolUsageRequest $request): RedirectResponse
     {
+        // Pemakaian hanya dicatat untuk tool yang life-nya sudah aktif.
+        ToolLifeService::assertCanRecord((int) $request->validated('tool_id'), $request->validated('usage_date'));
+
         UsageAnomalyService::assertConfirmed(
             (int) $request->validated('tool_id'),
             (int) $request->validated('qty'),
@@ -116,10 +120,20 @@ class ToolUsageController extends Controller
             usageAt: $date === now()->toDateString() ? now()->format('Y-m-d H:i:s') : null,
         );
 
-        return back()->with('success', $this->message(
+        $message = $this->message(
             $log,
             $wasTracked ? 'Siklus baru dimulai, life terpakai kembali ke 0' : 'Life tool mulai dilacak dari 0',
-        ));
+        );
+
+        // Tanggal mundur: Machine Result yang sudah diupload untuk tanggal itu belum tercatat ke tool ini.
+        if (! $wasTracked && $date < now()->toDateString()) {
+            $message .= sprintf(
+                ' PERHATIAN: aktivasi bertanggal mundur (%s) — pemakaian Machine Result yang sudah diupload sejak tanggal itu belum tercatat untuk tool ini. Upload ulang file Machine Result dengan mulai tanggal %1$s (tidak akan dobel).',
+                Carbon::parse($date)->format('d/m/Y'),
+            );
+        }
+
+        return back()->with('success', $message);
     }
 
     public function cancel(CancelToolUsageRequest $request, ToolUsageLog $usage): RedirectResponse
@@ -137,6 +151,7 @@ class ToolUsageController extends Controller
     public function correct(CorrectToolUsageRequest $request, ToolUsageLog $usage): RedirectResponse
     {
         $this->authorizeChange($request, $usage);
+        ToolLifeService::assertCanRecord($usage->tool_id, $request->validated('usage_date'), 'usage');
 
         UsageAnomalyService::assertConfirmed(
             $usage->tool_id,
@@ -201,7 +216,7 @@ class ToolUsageController extends Controller
         $life = $tool->lifeSummary();
 
         if (! $life['life_tracked']) {
-            return sprintf('%s — %s. Life belum dilacak (tersimpan sebagai riwayat; aktif setelah tool diganti lewat form).', $prefix, $tool->tools_name_yes);
+            return sprintf('%s — %s. Life belum aktif (pemakaian baru dicatat setelah tool diganti lewat form kerusakan).', $prefix, $tool->tools_name_yes);
         }
 
         return sprintf(

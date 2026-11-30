@@ -154,6 +154,7 @@ class ToolLifeTest extends TestCase
             'forecasts' => [400_000, 420_000, 0, 0, 0],
             'forecast_months' => ['2026-11-01', '2026-12-01', '2027-01-01', null, null],
         ]);
+        $this->activateLife($tool);
 
         $this->useLife($tool, 100_000, '2026-10-31');           // bulan lalu
         $this->useLife($tool, 180_000, '2026-11-01');
@@ -195,6 +196,7 @@ class ToolLifeTest extends TestCase
             'forecasts' => [400_000, 420_000, 0, 0, 0],
             'forecast_months' => ['2026-10-01', '2026-11-01', '2026-12-01', '2027-01-01', '2027-02-01'],
         ]);
+        $this->activateLife($tool);
         $other = ToolsInventory::factory()->create(['forecast_months' => $tool->forecast_months]);
 
         $this->useLife($tool, 375_000, '2026-10-15');

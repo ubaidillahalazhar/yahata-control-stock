@@ -89,6 +89,8 @@ export default function UsageForm({ tools, initialToolId = null, onSuccess }) {
     const after = tool ? lifeSummary(tool.life_time, tool.life_used + qty, tool.life_tracked !== false) : null;
     const clientUnusual = tool && qty > 0 ? unusualReason(qty, tool.life_time) : null;
     const needsConfirm = Boolean(clientUnusual || errors.confirm_unusual);
+    // Pemakaian hanya dicatat untuk tool yang life-nya sudah aktif (setelah Ganti Baru lewat form kerusakan).
+    const inactive = tool !== null && tool.life_tracked === false;
 
     // Angka / tool berubah → konfirmasi lama tidak berlaku lagi.
     const changeQty = (key, value) => {
@@ -123,7 +125,15 @@ export default function UsageForm({ tools, initialToolId = null, onSuccess }) {
                 </Field>
             )}
 
-            {tool && (
+            {inactive && (
+                <p className="flex items-start gap-2 rounded-md bg-amber-50 px-3 py-2 text-sm font-semibold text-amber-900 ring-1 ring-amber-600/20 ring-inset">
+                    <TriangleAlert className="mt-0.5 size-4 shrink-0" />
+                    Life tool ini belum aktif, jadi pemakaiannya belum dicatat. Aktifkan dulu lewat form kerusakan (Ganti
+                    Baru).
+                </p>
+            )}
+
+            {tool && !inactive && (
                 <div className="grid gap-3 rounded-lg border border-slate-200 bg-slate-50 px-4 py-3 sm:grid-cols-[1fr_auto_1fr] sm:items-center">
                     <div>
                         <p className="mb-1 text-[11px] font-semibold text-slate-500 uppercase">Life saat ini</p>
@@ -199,7 +209,7 @@ export default function UsageForm({ tools, initialToolId = null, onSuccess }) {
                 size="lg"
                 className="w-full"
                 loading={processing}
-                disabled={!tool || qty < 1 || (needsConfirm && !data.confirm_unusual)}
+                disabled={!tool || inactive || qty < 1 || (needsConfirm && !data.confirm_unusual)}
             >
                 <Gauge className="size-5" /> Simpan Pemakaian
             </Button>
