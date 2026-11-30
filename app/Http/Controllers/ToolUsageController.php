@@ -36,7 +36,8 @@ class ToolUsageController extends Controller
             'from' => ['nullable', 'date_format:Y-m-d'],
             'to' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:from'],
             'sort' => ['nullable', Rule::in(['asc', 'desc'])],
-            'type' => ['nullable', Rule::enum(UsageType::class)],
+            // Ganti Tool (RESET) tidak tampil di sini → lihat Riwayat Kerusakan / detail tool.
+            'type' => ['nullable', Rule::in([UsageType::Usage->value, UsageType::Adjust->value])],
             'state' => ['nullable', Rule::in(['active', 'cancelled'])],
         ], [
             'to.after_or_equal' => 'Day end tidak boleh sebelum Day start.',
@@ -47,6 +48,7 @@ class ToolUsageController extends Controller
 
         $logs = ToolUsageLog::query()
             ->with(['tool:id,tools_name_yes,tools_name,machine_name,life_time', 'corrects:id,usage_date,qty', 'importBatch'])
+            ->where('type', '!=', UsageType::Reset->value)
             ->filter($filters)
             ->orderBy('usage_date', $direction)
             ->orderByRaw('COALESCE(usage_at, usage_date) '.$direction)
@@ -63,7 +65,7 @@ class ToolUsageController extends Controller
             'tools' => ToolingResource::collection(ToolsInventory::query()->ordered()->get())->resolve(),
             'logs' => ToolUsageLogResource::collection($logs)->response()->getData(true),
             'filters' => (object) $filters,
-            'batches' => UsageImportBatch::query()->orderByDesc('seq')->get()
+            'batches' => UsageImportBatch::query()->orderByDesc('id')->get()
                 ->map(fn (UsageImportBatch $batch): array => [
                     'value' => $batch->batch_no,
                     'label' => $batch->label(),

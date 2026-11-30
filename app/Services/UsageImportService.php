@@ -444,10 +444,11 @@ final class UsageImportService
                     return $result;
                 }
 
+                $category = UsageImportBatch::categoryLabel($categories);
                 $batch = UsageImportBatch::query()->create([
                     'batch_no' => $result['batch_no'],
-                    'seq' => UsageImportBatch::nextSeq(),
-                    'category' => UsageImportBatch::categoryLabel($categories),
+                    'seq' => UsageImportBatch::nextSeq($category),
+                    'category' => $category,
                     'file_name' => mb_substr((string) $cached['file_name'], 0, 255),
                     'start_date' => $cached['start_date'],
                     'created_by' => mb_substr($appliedBy, 0, 100),

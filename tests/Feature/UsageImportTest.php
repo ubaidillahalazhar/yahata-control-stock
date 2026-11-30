@@ -297,7 +297,7 @@ class UsageImportTest extends TestCase
             $life->recordUsage($this->chuck->id, sprintf('2026-11-%02d', $day), $day, 'Budi');
         }
 
-        $this->get('/tool-usages?type=USAGE&page=2')->assertInertia(fn ($page) => $page
+        $this->get('/tool-usages?page=2')->assertInertia(fn ($page) => $page
             ->where('logs.meta.current_page', 2)
             ->where('logs.meta.last_page', 2)
             ->has('logs.data', 5)
@@ -464,19 +464,57 @@ class UsageImportTest extends TestCase
         $this->post('/sync/usage-apply', ['token' => session('usage_preview')['token']])
             ->assertSessionHasNoErrors()
             ->assertSessionHas('usage_result', fn (array $result): bool => $result['batch_label'] === 'Batch 1 Collar');
+    }
 
-        $this->travel(1)->minutes();
-        $this->apply($this->preview($this->job('42684-1', '04/11/2026 00:00', '04/11/2026 01:00', 100)))->assertSessionHasNoErrors();
-        $second = UsageImportBatch::query()->where('seq', 2)->firstOrFail();
-        $this->assertSame('Batch 2', $second->label(), 'File tanpa kolom Category');
+    #[Test]
+    public function batch_numbers_are_counted_per_category(): void
+    {
+        $upload = function (string $category, string $end, string $jo): void {
+            $rows = [
+                ['BF', 'CBP-136 (BF-01)', $end, 'Running', 'Start', 'op', 'Sari', $jo, "LOT-{$jo}", self::PART, $category, 'DAY', 0],
+                ['BF', 'CBP-136 (BF-01)', $end, 'Running', 'End', 'op', '', $jo, "LOT-{$jo}", self::PART, $category, 'DAY', 100],
+            ];
+            $headings = ['Machine Group', 'Machine Name', 'Input Date', 'Status', 'Start/End', 'Input User', 'Operator', 'J/O No.', 'Lot No.', 'Part No.', 'Category', 'Shift', "Result Q'ty (Pcs)"];
+            $spreadsheet = new Spreadsheet;
+            $spreadsheet->getActiveSheet()->fromArray([$headings, ...$rows], null, 'A1', true);
+            $path = tempnam(sys_get_temp_dir(), 'mr').'.xlsx';
+            (new Xlsx($spreadsheet))->save($path);
+            $this->files[] = $path;
+
+            $this->post('/sync/usage-preview', ['start_date' => '2026-11-01', 'usage_file' => new UploadedFile($path, 'mr.xlsx', null, null, true)])
+                ->assertSessionHasNoErrors();
+            $this->post('/sync/usage-apply', ['token' => session('usage_preview')['token']])->assertSessionHasNoErrors();
+            $this->travel(1)->minutes();
+        };
+
+        $upload('COLLAR', '02/11/2026 01:00', 'J1');
+        $upload('BOLT', '02/11/2026 02:00', 'J2');
+        $upload('Collar', '02/11/2026 03:00', 'J3');
+        $this->apply($this->preview($this->job('J4', '02/11/2026 04:00', '02/11/2026 05:00', 100)))->assertSessionHasNoErrors();
+
+        $labels = UsageImportBatch::query()->orderBy('id')->get()->map->label()->all();
+        $this->assertSame(['Batch 1 Collar', 'Batch 1 Bolt', 'Batch 2 Collar', 'Batch 1'], $labels, 'File tanpa Category dihitung sendiri');
+
+        $last = UsageImportBatch::query()->latest('id')->firstOrFail();
+        $this->get('/tool-usages')->assertInertia(fn ($page) => $page
+            ->where('batches.0.label', 'Batch 1')
+            ->where('batches.1.label', 'Batch 2 Collar')
+            ->where('logs.data.0.batch_label', 'Batch 1'));
+
+        $this->get('/tool-usages?batch='.$last->batch_no)->assertInertia(fn ($page) => $page
+            ->where('totals.qty', 200)
+            ->where('filters.batch', $last->batch_no));
+    }
+
+    #[Test]
+    public function replacement_rows_are_not_listed_in_usage_history(): void
+    {
+        app(ToolLifeService::class)->recordUsage($this->chuck->id, '2026-11-10', 100, 'Budi');
 
         $this->get('/tool-usages')->assertInertia(fn ($page) => $page
-            ->where('batches.0.label', 'Batch 2')
-            ->where('batches.1.label', 'Batch 1 Collar')
-            ->where('logs.data.0.batch_label', 'Batch 2'));
+            ->has('logs.data', 1)
+            ->where('logs.data.0.type', 'USAGE'));
 
-        $this->get('/tool-usages?batch='.$second->batch_no)->assertInertia(fn ($page) => $page
-            ->where('totals.qty', 200)
-            ->where('filters.batch', $second->batch_no));
+        $this->get('/tool-usages?type=RESET')->assertSessionHasErrors('type');
     }
 }

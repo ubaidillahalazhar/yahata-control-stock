@@ -105,7 +105,6 @@ export default function Index({ tools, logs, filters, totals, batches = [], chan
                         <Select value={form.type} onChange={(event) => change('type')(event.target.value)}>
                             <option value="">Semua</option>
                             <option value="USAGE">Pemakaian</option>
-                            <option value="RESET">Ganti Tool</option>
                             <option value="ADJUST">Koreksi Count</option>
                         </Select>
                     </Field>
@@ -206,7 +205,7 @@ export default function Index({ tools, logs, filters, totals, batches = [], chan
         return (
             <AppLayout
                 title="Pemakaian Life Time (Day)"
-                subtitle="Riwayat lengkap seluruh input pemakaian & ganti tool · salah jumlah / tanggal → Koreksi"
+                subtitle="Riwayat seluruh input pemakaian · salah jumlah / tanggal → Koreksi · ganti tool ada di Riwayat Kerusakan"
                 actions={
                     <Button size="sm" onClick={() => setInputOpen(true)}>
                         <Gauge className="size-4" /> Input Pemakaian

@@ -6,7 +6,8 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Carbon;
 
 /**
- * Satu kali upload Machine Result yang diterapkan. Nama tampil: "Batch {seq} {Category}".
+ * Satu kali upload Machine Result yang diterapkan. Nama tampil: "Batch {seq} {Category}",
+ * nomor urut dihitung per kategori (Batch 1 Collar, Batch 1 Bolt, Batch 2 Collar).
  *
  * @property int $id
  * @property string $batch_no
@@ -34,10 +35,16 @@ class UsageImportBatch extends Model
         return trim('Batch '.$this->seq.' '.($this->category ?? ''));
     }
 
-    /** Nomor urut berikutnya. */
-    public static function nextSeq(): int
+    /** Nomor urut berikutnya untuk kategori ini (file tanpa Category dihitung sendiri). */
+    public static function nextSeq(?string $category): int
     {
-        return ((int) self::query()->max('seq')) + 1;
+        return ((int) self::query()
+            ->when(
+                $category === null,
+                fn ($query) => $query->whereNull('category'),
+                fn ($query) => $query->where('category', $category),
+            )
+            ->max('seq')) + 1;
     }
 
     /**
