@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Enums\UsageSource;
 use App\Enums\UsageType;
 use App\Models\ToolsInventory;
+use App\Models\ToolStation;
 use App\Models\ToolUsageLog;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -195,16 +196,22 @@ final class ToolLifeService
 
             foreach ($byTool as $toolId => $rows) {
                 // life_used_before/after per baris = simulasi berurutan waktu (snapshot, bukan sumber kebenaran).
+                // Multi-station: tiap station aktif bertambah sendiri; snapshot = station terburuk.
                 usort($rows, fn (array $a, array $b): int => strcmp($a['usage_at'], $b['usage_at']));
-                $running = $this->recalculate($tools[$toolId]);
-                $cycle = $this->cycleStart($toolId);
+                $this->recalculate($tools[$toolId]);
+                $cycles = $this->stationCycles($toolId);
+                $stationLife = array_map(fn (array $cycle): int => $cycle['life_used'], $cycles);
 
                 foreach ($rows as $row) {
-                    $before = $running;
+                    $before = $stationLife === [] ? 0 : max($stationLife);
 
-                    if (self::countsInCycle($cycle, $row['usage_date'], $row['usage_at'])) {
-                        $running += (int) $row['qty'];
+                    foreach ($cycles as $key => $cycle) {
+                        if (self::countsInCycle($cycle, $row['usage_date'], $row['usage_at'])) {
+                            $stationLife[$key] += (int) $row['qty'];
+                        }
                     }
+
+                    $running = $stationLife === [] ? 0 : max($stationLife);
 
                     $insert[] = [
                         'tool_id' => $toolId,
@@ -295,33 +302,42 @@ final class ToolLifeService
      *
      * @param  array<int, list<array{usage_date: string, usage_at: string, qty: int}>>  $newRowsByTool  keyed by tool_id
      * @param  array<string, array{ids: list<int>, qty: int, usage_date: string}>  $existing  dari existingMachineResult()
-     * @return array<int, array{life_used_before: int, life_used_after: int, tracked: bool, cycle_start: ?array{date: string, at: ?string, id: int}}>
+     *                                                                                        Multi-station: dihitung per station aktif; hasil tool = station terburuk.
+     * @return array<int, array{life_used_before: int, life_used_after: int, tracked: bool, cycle_start: ?array<string, mixed>, cycles: list<array<string, mixed>>}>
      */
     public function projectMachineResult(array $newRowsByTool, array $existing): array
     {
         $result = [];
 
         foreach (ToolsInventory::query()->whereIn('id', array_keys($newRowsByTool))->get(['id', 'life_used']) as $tool) {
-            $cycle = $this->cycleStart($tool->id);
-            $after = (int) $tool->life_used;
-            $replaced = [];
+            $cycles = $this->stationCycles($tool->id);
+            $after = [];
 
-            foreach ($newRowsByTool[$tool->id] as $row) {
-                $key = self::usageKey($tool->id, $row['usage_at']);
+            foreach ($cycles as $s => $cycle) {
+                $after[$s] = $cycle['life_used'];
+                $replaced = [];
 
-                if (isset($existing[$key]) && ! isset($replaced[$key])) {
-                    $replaced[$key] = true;
-                    $after -= self::countsInCycle($cycle, $existing[$key]['usage_date'], $row['usage_at']) ? $existing[$key]['qty'] : 0;
+                foreach ($newRowsByTool[$tool->id] as $row) {
+                    $key = self::usageKey($tool->id, $row['usage_at']);
+
+                    if (isset($existing[$key]) && ! isset($replaced[$key])) {
+                        $replaced[$key] = true;
+                        $after[$s] -= self::countsInCycle($cycle, $existing[$key]['usage_date'], $row['usage_at']) ? $existing[$key]['qty'] : 0;
+                    }
+
+                    $after[$s] += self::countsInCycle($cycle, $row['usage_date'], $row['usage_at']) ? (int) $row['qty'] : 0;
                 }
-
-                $after += self::countsInCycle($cycle, $row['usage_date'], $row['usage_at']) ? (int) $row['qty'] : 0;
             }
+
+            $worst = $after === [] ? null : array_search(max($after), $after, true);
 
             $result[$tool->id] = [
                 'life_used_before' => (int) $tool->life_used,
-                'life_used_after' => $after,
-                'tracked' => $cycle !== null,
-                'cycle_start' => $cycle,
+                'life_used_after' => $worst === null ? 0 : $after[$worst],
+                'tracked' => $cycles !== [],
+                // Awal siklus station terburuk (untuk tampilan "dilacak sejak").
+                'cycle_start' => $worst === null ? null : $cycles[$worst],
+                'cycles' => array_values($cycles),
             ];
         }
 
@@ -329,23 +345,65 @@ final class ToolLifeService
     }
 
     /**
-     * Awal siklus life sekarang = RESET aktif terakhir. Null = tool belum dilacak.
+     * Siklus berjalan setiap station yang SUDAH dilacak (RESET aktif terakhir station itu),
+     * beserta life terpakainya (cache). Station belum dilacak tidak ada di hasil.
      *
-     * @return array{date: string, at: ?string, id: int}|null
+     * @return array<int, array{date: string, at: ?string, id: int, station_id: int, code: string, life_used: int}> keyed by station_id
      */
-    public function cycleStart(int $toolId): ?array
+    public function stationCycles(int $toolId): array
     {
-        $reset = ToolUsageLog::query()->active()
+        $stations = ToolStation::query()->where('tool_id', $toolId)->orderBy('position')->orderBy('id')->get()->keyBy('id');
+        $cycles = [];
+
+        foreach (self::lastResetsByStation($toolId, $stations->keys()->all()) as $stationId => $reset) {
+            $cycles[$stationId] = [
+                'date' => $reset->usage_date->toDateString(),
+                'at' => $reset->usage_at?->format('Y-m-d H:i:s'),
+                'id' => $reset->id,
+                'station_id' => $stationId,
+                'code' => $stations[$stationId]->code,
+                'life_used' => (int) $stations[$stationId]->life_used,
+            ];
+        }
+
+        return $cycles;
+    }
+
+    /** Pemakaian ini menambah life minimal satu station (siklus) yang sedang berjalan. */
+    public static function countsInAnyCycle(array $cycles, string $usageDate, ?string $usageAt): bool
+    {
+        foreach ($cycles as $cycle) {
+            if (self::countsInCycle($cycle, $usageDate, $usageAt)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * RESET aktif terakhir per station. RESET lama tanpa station (sebelum multi-station) berlaku
+     * untuk semua station tool itu.
+     *
+     * @param  list<int>  $stationIds
+     * @return array<int, ToolUsageLog> keyed by station_id
+     */
+    private static function lastResetsByStation(int $toolId, array $stationIds): array
+    {
+        $last = [];
+
+        ToolUsageLog::query()->active()
             ->where('tool_id', $toolId)
             ->where('type', UsageType::Reset->value)
-            ->orderByDesc('usage_date')->orderByDesc('id')
-            ->first(['id', 'usage_date', 'usage_at']);
+            ->orderBy('usage_date')->orderBy('id')
+            ->get()
+            ->each(function (ToolUsageLog $reset) use (&$last, $stationIds): void {
+                foreach ($reset->station_id === null ? $stationIds : [$reset->station_id] as $stationId) {
+                    $last[$stationId] = $reset;
+                }
+            });
 
-        return $reset === null ? null : [
-            'date' => $reset->usage_date->toDateString(),
-            'at' => $reset->usage_at?->format('Y-m-d H:i:s'),
-            'id' => $reset->id,
-        ];
+        return array_intersect_key($last, array_flip($stationIds));
     }
 
     /**
@@ -457,13 +515,50 @@ final class ToolLifeService
      * Tool diganti baru / diaktifkan: life mulai 0 pada waktu ini (siklus baru).
      * Tool yang belum dilacak menjadi dilacak. Stok tidak diubah di sini.
      *
+     * Multi-station: satu baris RESET per station yang diganti (qty = life station itu saat diganti).
+     *
      * @param  ?string  $usageAt  "Y-m-d H:i:s" jam penggantian; null = hanya tanggal diketahui
+     * @param  ?list<int>  $stationIds  station yang diganti; null = semua station tool itu
+     * @return ToolUsageLog RESET pertama (station paling awal)
      */
-    public function reset(int $toolId, string $usageDate, string $picName, ?string $notes = null, ?int $damageReportId = null, ?string $usageAt = null): ToolUsageLog
+    public function reset(int $toolId, string $usageDate, string $picName, ?string $notes = null, ?int $damageReportId = null, ?string $usageAt = null, ?array $stationIds = null): ToolUsageLog
     {
         $source = $damageReportId !== null ? UsageSource::Damage : UsageSource::Manual;
 
-        return $this->write($toolId, UsageType::Reset, $usageDate, 0, $picName, $notes, null, $source, $damageReportId, usageAt: $usageAt);
+        return DB::transaction(function () use ($toolId, $usageDate, $picName, $notes, $damageReportId, $usageAt, $stationIds, $source): ToolUsageLog {
+            $tool = $this->stock->lockTool($toolId);
+            ToolStationService::ensure($tool);
+            $this->recalculate($tool); // cache station segar sebelum dicatat sebagai qty siklus lama
+
+            $stations = ToolStation::query()->where('tool_id', $tool->id)
+                ->when($stationIds !== null, fn ($query) => $query->whereIn('id', $stationIds))
+                ->orderBy('position')->orderBy('id')
+                ->get();
+
+            if ($stations->isEmpty()) {
+                throw ValidationException::withMessages(['station_ids' => 'Pilih minimal 1 station yang diganti.']);
+            }
+
+            $logs = $stations->map(fn (ToolStation $station): ToolUsageLog => ToolUsageLog::query()->create([
+                'tool_id' => $tool->id,
+                'station_id' => $station->id,
+                'type' => UsageType::Reset,
+                'usage_date' => Carbon::parse($usageDate)->startOfDay(),
+                'usage_at' => $usageAt !== null ? Carbon::parse($usageAt) : null,
+                'qty' => (int) $station->life_used,
+                'life_used_before' => (int) $station->life_used,
+                'life_used_after' => 0,
+                'pic_name' => self::clean($picName),
+                'notes' => self::clean($notes),
+                'source' => $source,
+                'damage_report_id' => $damageReportId,
+                'user_id' => auth()->id(),
+            ]));
+
+            $tool->forceFill(['life_used' => $this->recalculate($tool)])->save();
+
+            return $logs->first();
+        }, StockMutationService::TRANSACTION_ATTEMPTS);
     }
 
     public function cancel(ToolUsageLog $log, string $picName, ?string $reason = null): ToolUsageLog
@@ -554,25 +649,41 @@ final class ToolLifeService
     /**
      * Hitung ulang life terpakai dari log (dipakai juga untuk perbaikan data).
      *
-     * Sekaligus menyegarkan `$tool->life_started_at` (belum disimpan — pemanggil menyimpan
-     * bersama life_used). Tanpa RESET aktif → belum dilacak → 0.
+     * Multi-station: life dihitung PER STATION (sejak RESET aktif terakhir station itu) dan disimpan
+     * di cache tool_stations. Nilai tool = station terburuk (life terbesar) di antara station yang
+     * dilacak; `$tool->life_started_at` = awal siklus station itu (belum disimpan — pemanggil
+     * menyimpan bersama life_used). Tanpa station yang dilacak → belum dilacak → 0.
      */
     public function recalculate(ToolsInventory $tool): int
     {
-        $lastReset = ToolUsageLog::query()
-            ->active()
-            ->where('tool_id', $tool->id)
-            ->where('type', UsageType::Reset->value)
-            ->orderByDesc('usage_date')
-            ->orderByDesc('id')
-            ->first();
+        ToolStationService::ensure($tool);
+        $stations = ToolStation::query()->where('tool_id', $tool->id)->orderBy('position')->orderBy('id')->get();
+        $resets = self::lastResetsByStation($tool->id, $stations->pluck('id')->all());
+        $worstLife = null;
+        $worstStart = null;
 
-        $tool->life_started_at = $lastReset?->usage_at ?? $lastReset?->usage_date;
+        foreach ($stations as $station) {
+            $reset = $resets[$station->id] ?? null;
+            $life = $reset === null ? 0 : $this->usageSince($tool->id, $reset);
+            $start = $reset?->usage_at ?? $reset?->usage_date;
 
-        if ($lastReset === null) {
-            return 0;
+            $station->forceFill(['life_used' => $life, 'life_started_at' => $start]);
+            $station->isDirty() && $station->save();
+
+            if ($reset !== null && ($worstLife === null || $life > $worstLife)) {
+                $worstLife = $life;
+                $worstStart = $start;
+            }
         }
 
+        $tool->life_started_at = $worstStart;
+
+        return $worstLife ?? 0;
+    }
+
+    /** Total USAGE aktif tool ini SETELAH RESET ini (aturan per jam / per tanggal). */
+    private function usageSince(int $toolId, ToolUsageLog $lastReset): int
+    {
         // Bandingkan dengan nilai mentah kolom agar format tanggal sama persis dengan yang tersimpan.
         $resetDate = $lastReset->getRawOriginal('usage_date');
         $resetAt = $lastReset->getRawOriginal('usage_at');
@@ -581,7 +692,7 @@ final class ToolLifeService
 
         $usage = ToolUsageLog::query()
             ->active()
-            ->where('tool_id', $tool->id)
+            ->where('tool_id', $toolId)
             ->where('type', UsageType::Usage->value)
             ->where(function ($query) use ($resetAt, $byDate): void {
                 if ($resetAt === null) {
@@ -602,10 +713,14 @@ final class ToolLifeService
      * Riwayat life satu tool untuk halaman detail: siklus (tiap Ganti Tool / aktivasi), life aktual
      * per siklus, terakhir dipakai, dan total pemakaian sepanjang masa (semua dari log aktif).
      *
-     * @return array{tracked: bool, cycle_no: int, cycles: list<array<string, mixed>>, last_used_display: ?string, total_used: int}
+     * Multi-station: siklus per station; `cycles` / `cycle_no` = station terburuk.
+     *
+     * @return array{tracked: bool, cycle_no: int, cycles: list<array<string, mixed>>, stations: list<array<string, mixed>>, last_used_display: ?string, total_used: int}
      */
     public function history(ToolsInventory $tool): array
     {
+        ToolStationService::ensure($tool);
+        $stations = ToolStation::query()->where('tool_id', $tool->id)->orderBy('position')->orderBy('id')->get();
         $resets = ToolUsageLog::query()->active()
             ->with('damageReport:id,report_no')
             ->where('tool_id', $tool->id)
@@ -613,23 +728,44 @@ final class ToolLifeService
             ->orderBy('usage_date')->orderBy('id')
             ->get();
 
-        $cycles = [];
+        $lifeTime = (int) $tool->life_time;
+        $perStation = [];
 
-        foreach ($resets as $i => $reset) {
-            $next = $resets[$i + 1] ?? null;
+        foreach ($stations as $station) {
+            // RESET lama tanpa station berlaku untuk semua station.
+            $own = $resets->filter(fn (ToolUsageLog $reset): bool => $reset->station_id === null || $reset->station_id === $station->id)->values();
+            $cycles = [];
 
-            $cycles[] = [
-                'no' => $i + 1,
-                'started_display' => self::moment($reset),
-                'source' => $reset->damageReport?->report_no
-                    ? 'Laporan '.$reset->damageReport->report_no
-                    : 'Aktivasi manual · '.$reset->pic_name,
-                'ended_display' => $next !== null ? self::moment($next) : null,
-                // Siklus selesai: life saat diganti (qty RESET berikutnya). Siklus berjalan: life sekarang.
-                'life_used' => $next !== null ? (int) $next->qty : (int) $tool->life_used,
-                'is_current' => $next === null,
+            foreach ($own as $i => $reset) {
+                $next = $own[$i + 1] ?? null;
+
+                $cycles[] = [
+                    'no' => $i + 1,
+                    'started_display' => self::moment($reset),
+                    'source' => $reset->damageReport?->report_no
+                        ? 'Laporan '.$reset->damageReport->report_no
+                        : 'Aktivasi manual · '.$reset->pic_name,
+                    'ended_display' => $next !== null ? self::moment($next) : null,
+                    // Siklus selesai: life saat diganti (qty RESET berikutnya). Siklus berjalan: life sekarang.
+                    'life_used' => $next !== null ? (int) $next->qty : (int) $station->life_used,
+                    'is_current' => $next === null,
+                ];
+            }
+
+            $perStation[] = [
+                'id' => $station->id,
+                'code' => $station->code,
+                ...$station->lifeSummary($lifeTime),
+                'life_started_display' => $station->life_started_at?->format('d/m/Y H:i'),
+                'has_history' => $own->isNotEmpty(),
+                'cycle_no' => count($cycles),
+                'cycles' => array_reverse($cycles),
             ];
         }
+
+        $tracked = array_values(array_filter($perStation, fn (array $station): bool => $station['life_tracked']));
+        usort($tracked, fn (array $a, array $b): int => $b['life_used'] <=> $a['life_used']);
+        $worst = $tracked[0] ?? $perStation[0] ?? ['cycle_no' => 0, 'cycles' => []];
 
         $lastUsage = ToolUsageLog::query()->active()
             ->where('tool_id', $tool->id)
@@ -639,8 +775,9 @@ final class ToolLifeService
 
         return [
             'tracked' => $tool->isLifeTracked(),
-            'cycle_no' => count($cycles),
-            'cycles' => array_reverse($cycles),
+            'cycle_no' => $worst['cycle_no'],
+            'cycles' => $worst['cycles'],
+            'stations' => $perStation,
             'last_used_display' => $lastUsage !== null ? self::moment($lastUsage) : null,
             'total_used' => (int) ToolUsageLog::query()->active()
                 ->where('tool_id', $tool->id)

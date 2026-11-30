@@ -10,6 +10,7 @@ use App\Models\ToolsInventory;
 use Carbon\CarbonImmutable;
 use DateTimeInterface;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use Maatwebsite\Excel\Facades\Excel;
@@ -332,7 +333,7 @@ final class ToolingMasterSyncService
         return DB::transaction(function () use ($items, $months, $syncStock, $picName, $referenceNo): array {
             $names = array_keys($items);
 
-            /** @var \Illuminate\Support\Collection<string, ToolsInventory> $existing */
+            /** @var Collection<string, ToolsInventory> $existing */
             $existing = collect();
 
             foreach (array_chunk($names, 1000) as $chunk) {
@@ -376,6 +377,11 @@ final class ToolingMasterSyncService
 
             foreach (array_chunk($records, 500) as $chunk) {
                 DB::table('tools_inventory')->upsert($chunk, ['tools_name_yes'], $updateColumns);
+            }
+
+            // Station mengikuti kolom Step (kecuali yang sudah diatur admin).
+            foreach (array_chunk($names, 1000) as $chunk) {
+                ToolStationService::sync(ToolsInventory::query()->whereIn('tools_name_yes', $chunk)->pluck('id')->all());
             }
 
             // Stok awal item baru → audit log.
@@ -453,7 +459,7 @@ final class ToolingMasterSyncService
      * @param  array<string, array<string, mixed>>  $items
      * @return array<string, int> jumlah per status
      */
-    private function storeIssues(string $referenceNo, array $items, \DateTimeInterface $now): array
+    private function storeIssues(string $referenceNo, array $items, DateTimeInterface $now): array
     {
         $summary = array_fill_keys(array_map(fn (ImportIssueStatus $status): string => $status->value, ImportIssueStatus::cases()), 0);
         $names = array_values(array_unique(array_filter(array_column($this->issues, 'tools_name_yes'))));

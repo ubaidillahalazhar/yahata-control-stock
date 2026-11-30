@@ -20,6 +20,8 @@ class ToolUsageLogResource extends JsonResource
             'source' => $this->source?->value,
             'source_label' => $this->source?->label(),
             'damage_report_id' => $this->damage_report_id,
+            // Station yang diganti (RESET tool multi-station).
+            'station_code' => $this->station_id !== null && $this->relationLoaded('station') ? $this->station?->code : null,
             'usage_date' => $this->usage_date?->toDateString(),
             'usage_date_display' => $this->usage_date?->format('d/m/Y'),
             // Jam baris End Machine Result (null untuk input aplikasi).

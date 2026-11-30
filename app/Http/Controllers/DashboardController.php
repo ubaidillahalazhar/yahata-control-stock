@@ -17,7 +17,7 @@ class DashboardController extends Controller
      */
     public function __invoke(): Response
     {
-        $tools = ToolsInventory::query()->ordered()->get();
+        $tools = ToolsInventory::query()->with('stations')->ordered()->get();
         $issues = ToolImportIssue::query()->get(['tool_id', 'status']);
 
         return Inertia::render('Dashboard', [

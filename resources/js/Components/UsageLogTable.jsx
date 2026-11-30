@@ -98,6 +98,7 @@ export default function UsageLogTable({ logs, showTool = false, onCancel, onCorr
                                         <Gauge className="size-3" />
                                     )}
                                     {isReset ? 'GANTI TOOL' : isAdjust ? 'KOREKSI COUNT' : 'PAKAI'}
+                                    {isReset && log.station_code && ` · ${log.station_code}`}
                                 </span>
                                 {log.source && log.source !== 'manual' && log.source !== 'excel' && (
                                     <p className="mt-1 text-[11px] text-slate-500">{log.source_label}</p>

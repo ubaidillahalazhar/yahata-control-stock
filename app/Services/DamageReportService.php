@@ -22,7 +22,7 @@ final class DamageReportService
      *   (snapshot + koreksi count + reset life). Count boleh "belum dibawa" (diisi belakangan).
      * - REGRIND_REPAIR: stok & life tidak berubah (aturan regrind masih ditunda).
      *
-     * @param  array{tool_id: int, user_id?: ?int, operator_name: string, shift: int, qty_replaced: int, actual_shot_count?: ?int, count_pending?: bool, damage_reason: string, action: string, notes?: ?string}  $data
+     * @param  array{tool_id: int, station_ids?: ?list<int>, user_id?: ?int, operator_name: string, shift: int, qty_replaced: int, actual_shot_count?: ?int, count_pending?: bool, damage_reason: string, action: string, notes?: ?string}  $data
      *
      * @throws InsufficientStockException
      */
@@ -76,7 +76,9 @@ final class DamageReportService
             }
 
             if ($action === DamageAction::ReplaceNew) {
-                $this->shotCount->closeCycle($report, $tool);
+                // Station yang diganti (dicentang PIC); kosong = semua station (tool 1 station).
+                $stationIds = array_map('intval', $data['station_ids'] ?? []);
+                $this->shotCount->closeCycle($report, $tool, $stationIds === [] ? null : $stationIds);
             }
 
             $report->save();

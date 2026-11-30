@@ -5,8 +5,10 @@ namespace App\Services;
 use App\Enums\DamageAction;
 use App\Models\DamageReport;
 use App\Models\ToolsInventory;
+use App\Models\ToolStation;
 use App\Notifications\AdminAlert;
 use App\Notifications\DamageCountOverdue;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -52,11 +54,21 @@ final class ShotCountService
      * Tutup siklus life tool untuk laporan REPLACE_NEW. Dipanggil di dalam transaksi
      * DamageReportService setelah laporan dibuat; `$tool` sudah di-lock.
      */
-    public function closeCycle(DamageReport $report, ToolsInventory $tool): void
+    public function closeCycle(DamageReport $report, ToolsInventory $tool, ?array $stationIds = null): void
     {
-        $tracked = $tool->isLifeTracked();
+        // Multi-station: hanya station yang dicentang PIC yang ditutup siklusnya. Angka sistem
+        // pembanding counter = station terlama (life terbesar) di antara yang diganti & sudah dilacak.
+        ToolStationService::ensure($tool);
+        $stations = ToolStation::query()->where('tool_id', $tool->id)
+            ->when($stationIds !== null, fn ($query) => $query->whereIn('id', $stationIds))
+            ->orderBy('position')->orderBy('id')
+            ->get();
+        $trackedLife = $stations->filter(fn (ToolStation $station): bool => $station->isLifeTracked())->pluck('life_used');
+        $tracked = $trackedLife->isNotEmpty();
+
+        $report->station_codes = $stations->pluck('code')->all();
         $report->life_time_snapshot = (int) $tool->life_time;
-        $report->system_shot_count = $tracked ? (int) $tool->life_used : null;
+        $report->system_shot_count = $tracked ? (int) $trackedLife->max() : null;
 
         if ($tracked && $report->actual_shot_count !== null) {
             $this->applyVariance($report);
@@ -69,6 +81,7 @@ final class ShotCountService
             notes: ($tracked ? 'Ganti baru — ' : 'Ganti baru (aktivasi life) — ').$report->report_no,
             damageReportId: $report->id,
             usageAt: $report->reported_at->format('Y-m-d H:i:s'),
+            stationIds: $stations->pluck('id')->all(),
         );
     }
 
@@ -121,7 +134,7 @@ final class ShotCountService
             if ($at === null) {
                 return;
             }
-            $at = \Illuminate\Support\Carbon::parse($at)->format('Y-m-d H:i:s');
+            $at = Carbon::parse($at)->format('Y-m-d H:i:s');
 
             if (! isset($checkpoints[$toolId]) || $at > $checkpoints[$toolId]['at']) {
                 $checkpoints[$toolId] = ['date' => substr($at, 0, 10), 'at' => $at, 'source' => $source];

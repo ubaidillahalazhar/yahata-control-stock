@@ -562,6 +562,12 @@ function ToolRow({ tool, held, onTransaction }) {
             <td className={numberCell}>{formatInt(tool.max_total_stand_by)}</td>
             <td className="px-3 py-2">
                 <LifeBar life={lifeOf(tool)} lifeTime={tool.life_time} />
+                {tool.stations?.length > 1 && (
+                    <p className="mt-0.5 text-[10px] text-slate-500" title="Multi-station: status = station terburuk">
+                        {tool.stations.length} station
+                        {tool.life_station && ` · terburuk ${tool.life_station}`}
+                    </p>
+                )}
             </td>
             <td className="px-3 py-2 text-center">
                 <StatusBadge status={tool.life_status} />

@@ -220,12 +220,22 @@ export default function UsageForm({ tools, initialToolId = null, onSuccess }) {
 /**
  * Ganti tool baru: life terpakai kembali 0 mulai tanggal ini. Stok tidak berubah.
  */
-export function ResetLifeForm({ tool, onSuccess }) {
+export function ResetLifeForm({ tool, stations = [], station = null, onSuccess }) {
+    const multi = stations.length > 1;
     const { data, setData, post, processing, errors } = useForm({
         usage_date: today(),
         pic_name: readStorage(STORAGE_KEYS.picName),
         notes: '',
+        // Multi-station: station yang dipilih (default: station dari tombolnya, atau semua).
+        station_ids: multi ? (station ? [station.id] : stations.map((item) => item.id)) : [],
     });
+    const picked = multi ? stations.filter((item) => data.station_ids.includes(item.id)) : [];
+    const tracked = multi ? picked.some((item) => item.life_tracked) : tool.life_tracked;
+    const toggle = (id) =>
+        setData(
+            'station_ids',
+            data.station_ids.includes(id) ? data.station_ids.filter((value) => value !== id) : [...data.station_ids, id],
+        );
 
     const submit = (event) => {
         event.preventDefault();
@@ -235,11 +245,38 @@ export function ResetLifeForm({ tool, onSuccess }) {
 
     return (
         <form onSubmit={submit} className="space-y-4">
+            {multi && (
+                <Field label="Station" required error={errors.station_ids ?? errors['station_ids.0']}>
+                    <div className="flex flex-wrap gap-2">
+                        {stations.map((item) => (
+                            <label
+                                key={item.id}
+                                className="flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-sm font-semibold"
+                            >
+                                <input
+                                    type="checkbox"
+                                    checked={data.station_ids.includes(item.id)}
+                                    onChange={() => toggle(item.id)}
+                                    className="size-4"
+                                />
+                                {item.code}
+                                <span className="text-xs font-normal text-slate-500">
+                                    {item.life_tracked ? `${formatInt(item.life_used)} pcs` : 'belum dilacak'}
+                                </span>
+                            </label>
+                        ))}
+                    </div>
+                </Field>
+            )}
+
             <div className="rounded-lg border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700">
-                {tool.life_tracked ? (
+                {tracked ? (
                     <>
-                        Life terpakai saat ini <b className="tabular-nums">{formatInt(tool.life_used)}</b> pcs ditutup dan
-                        siklus baru mulai dari <b>0</b>.
+                        Life terpakai saat ini{multi ? ' (station yang dipilih)' : ''}{' '}
+                        <b className="tabular-nums">
+                            {formatInt(multi ? Math.max(0, ...picked.map((item) => item.life_used)) : tool.life_used)}
+                        </b>{' '}
+                        pcs ditutup dan siklus baru mulai dari <b>0</b>.
                     </>
                 ) : (
                     <>
@@ -254,7 +291,7 @@ export function ResetLifeForm({ tool, onSuccess }) {
             </div>
 
             <div className="grid gap-4 sm:grid-cols-2">
-                <Field label={tool.life_tracked ? 'Tanggal penggantian' : 'Tanggal mulai dilacak'} required error={errors.usage_date}>
+                <Field label={tracked ? 'Tanggal penggantian' : 'Tanggal mulai dilacak'} required error={errors.usage_date}>
                     <Input
                         type="date"
                         max={today()}
@@ -281,8 +318,15 @@ export function ResetLifeForm({ tool, onSuccess }) {
                 />
             </Field>
 
-            <Button type="submit" variant="dark" size="lg" className="w-full" loading={processing}>
-                <RotateCcw className="size-5" /> {tool.life_tracked ? 'Mulai Siklus Baru' : 'Aktifkan Life Time'}
+            <Button
+                type="submit"
+                variant="dark"
+                size="lg"
+                className="w-full"
+                loading={processing}
+                disabled={multi && data.station_ids.length === 0}
+            >
+                <RotateCcw className="size-5" /> {tracked ? 'Mulai Siklus Baru' : 'Aktifkan Life Time'}
             </Button>
         </form>
     );

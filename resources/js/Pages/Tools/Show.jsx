@@ -16,6 +16,7 @@ import {
 import { QRCodeSVG } from 'qrcode.react';
 import { useCallback, useMemo, useState } from 'react';
 import Modal from '@/Components/Modal';
+import StationPanel from '@/Components/StationPanel';
 import StatusBadge, { CheckBadge, TransactionTypeBadge } from '@/Components/StatusBadge';
 import LifeBar from '@/Components/LifeBar';
 import TransactionForm from '@/Components/TransactionForm';
@@ -48,13 +49,17 @@ export default function Show({
     const lifeBorder =
         { green: 'border-l-emerald-600', yellow: 'border-l-amber-400', red: 'border-l-red-600' }[life.level] ??
         'border-l-slate-300';
+    // Reset manual: semua station (tombol kartu) atau satu station (tombol di daftar station).
+    const resetStation = lifeAction?.kind === 'reset' ? lifeAction.station : null;
+    const isReset = lifeAction === 'reset' || lifeAction?.kind === 'reset';
+    const resetTracked = resetStation ? resetStation.life_tracked : life.tracked;
+    const stations = lifeHistory?.stations ?? [];
+    const multiStation = stations.length > 1;
     const lifeModalTitle =
         lifeAction === 'usage'
             ? 'Input Pemakaian Life Time'
-            : lifeAction === 'reset'
-              ? life.tracked
-                  ? 'Mulai Siklus Baru (Manual)'
-                  : 'Aktifkan Life Time (Manual)'
+            : isReset
+              ? `${resetTracked ? 'Mulai Siklus Baru (Manual)' : 'Aktifkan Life Time (Manual)'}${resetStation ? ` · Station ${resetStation.code}` : ''}`
               : lifeAction?.kind === 'correct'
                 ? 'Koreksi Input Pemakaian'
                 : 'Batalkan Input';
@@ -209,7 +214,9 @@ export default function Show({
                         title="Status Life Time"
                         subtitle={
                             life.tracked
-                                ? `Siklus ke-${lifeHistory?.cycle_no ?? 1} · sejak ${tool.life_started_display}`
+                                ? multiStation
+                                    ? `${stations.length} station · terburuk ${tool.life_station ?? '—'} (sejak ${tool.life_started_display})`
+                                    : `Siklus ke-${lifeHistory?.cycle_no ?? 1} · sejak ${tool.life_started_display}`
                                 : 'Belum dilacak'
                         }
                         actions={
@@ -268,6 +275,15 @@ export default function Show({
                             )}
                         </div>
                     </div>
+                    )}
+                    {stations.length > 0 && (
+                        <StationPanel
+                            toolId={tool.id}
+                            stations={stations}
+                            lifeTime={tool.life_time}
+                            isAdmin={isAdmin}
+                            onReset={(station) => setLifeAction({ kind: 'reset', station })}
+                        />
                     )}
                     {lifeHistory && <LifeHistory history={lifeHistory} lifeTime={tool.life_time} />}
                 </Card>
@@ -583,7 +599,15 @@ export default function Show({
                 {lifeAction === 'usage' && (
                     <UsageForm tools={[tool]} initialToolId={tool.id} onSuccess={closeLifeAction} />
                 )}
-                {lifeAction === 'reset' && <ResetLifeForm tool={tool} onSuccess={closeLifeAction} />}
+                {isReset && (
+                    <ResetLifeForm
+                        key={resetStation?.id ?? 'all'}
+                        tool={tool}
+                        stations={stations}
+                        station={resetStation}
+                        onSuccess={closeLifeAction}
+                    />
+                )}
                 {lifeAction?.kind === 'cancel' && (
                     <CancelUsageForm key={lifeAction.log.id} log={lifeAction.log} onSuccess={closeLifeAction} />
                 )}
@@ -673,49 +697,57 @@ function MonthRow({ label, values, format, highlightNegative = false }) {
     );
 }
 
-/** Siklus life (tiap Ganti Tool / aktivasi), life aktual per siklus & terakhir dipakai. */
+/** Siklus life (tiap Ganti Tool / aktivasi), life aktual per siklus & terakhir dipakai. Multi-station: per station. */
 function LifeHistory({ history, lifeTime }) {
+    const stations = history.stations ?? [];
+    const groups =
+        stations.length > 1
+            ? stations.filter((station) => station.cycles.length > 0).map((station) => ({ key: station.id, title: `Station ${station.code}`, ...station }))
+            : [{ key: 'all', title: 'Siklus', cycle_no: history.cycle_no, cycles: history.cycles }];
+
     return (
         <div className="border-t border-slate-200 px-5 py-4 text-sm">
             <div className="grid grid-cols-2 gap-2">
                 <Stat label="Terakhir dipakai" value={history.last_used_display ?? '—'} valueClassName="text-sm" />
                 <Stat label="Total pcs (semua siklus)" value={formatInt(history.total_used)} valueClassName="text-sm" />
             </div>
-            {history.cycles.length > 0 && (
-                <div className="mt-3">
-                    <p className="mb-1.5 text-[11px] font-bold tracking-wide text-slate-500 uppercase">
-                        Siklus ({formatInt(history.cycle_no)}×)
-                    </p>
-                    <ul className="divide-y divide-slate-100 rounded-md border border-slate-200">
-                        {history.cycles.map((cycle) => (
-                            <li key={cycle.no} className="flex items-start justify-between gap-3 px-3 py-2">
-                                <div className="min-w-0">
-                                    <p className="font-semibold">
-                                        Ke-{cycle.no}
-                                        {cycle.is_current && (
-                                            <span className="ml-1.5 rounded bg-sky-100 px-1.5 py-0.5 text-[10px] font-bold text-sky-800">
-                                                BERJALAN
-                                            </span>
-                                        )}
-                                    </p>
-                                    <p className="text-xs text-slate-500">
-                                        {cycle.started_display} → {cycle.ended_display ?? 'sekarang'}
-                                    </p>
-                                    <p className="truncate text-[11px] text-slate-400">{cycle.source}</p>
-                                </div>
-                                <div className="shrink-0 text-right tabular-nums">
-                                    <p className="font-bold">{formatInt(cycle.life_used)} pcs</p>
-                                    {lifeTime > 0 && (
-                                        <p className="text-[11px] text-slate-500">
-                                            {Math.floor((cycle.life_used * 1000) / lifeTime) / 10}% life time
+            {groups
+                .filter((group) => group.cycles.length > 0)
+                .map((group) => (
+                    <div key={group.key} className="mt-3">
+                        <p className="mb-1.5 text-[11px] font-bold tracking-wide text-slate-500 uppercase">
+                            {group.title} ({formatInt(group.cycle_no)}× siklus)
+                        </p>
+                        <ul className="divide-y divide-slate-100 rounded-md border border-slate-200">
+                            {group.cycles.map((cycle) => (
+                                <li key={cycle.no} className="flex items-start justify-between gap-3 px-3 py-2">
+                                    <div className="min-w-0">
+                                        <p className="font-semibold">
+                                            Ke-{cycle.no}
+                                            {cycle.is_current && (
+                                                <span className="ml-1.5 rounded bg-sky-100 px-1.5 py-0.5 text-[10px] font-bold text-sky-800">
+                                                    BERJALAN
+                                                </span>
+                                            )}
                                         </p>
-                                    )}
-                                </div>
-                            </li>
-                        ))}
-                    </ul>
-                </div>
-            )}
+                                        <p className="text-xs text-slate-500">
+                                            {cycle.started_display} → {cycle.ended_display ?? 'sekarang'}
+                                        </p>
+                                        <p className="truncate text-[11px] text-slate-400">{cycle.source}</p>
+                                    </div>
+                                    <div className="shrink-0 text-right tabular-nums">
+                                        <p className="font-bold">{formatInt(cycle.life_used)} pcs</p>
+                                        {lifeTime > 0 && (
+                                            <p className="text-[11px] text-slate-500">
+                                                {Math.floor((cycle.life_used * 1000) / lifeTime) / 10}% life time
+                                            </p>
+                                        )}
+                                    </div>
+                                </li>
+                            ))}
+                        </ul>
+                    </div>
+                ))}
         </div>
     );
 }

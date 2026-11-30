@@ -297,7 +297,7 @@ final class UsageImportService
             // Berapa tool yang life-nya benar-benar bertambah (dilacak & setelah awal siklus).
             $row['counting_tools'] = $row['usage_date'] === null ? 0 : count(array_filter(
                 $row['tool_ids'],
-                fn (int $toolId): bool => ToolLifeService::countsInCycle($projection[$toolId]['cycle_start'] ?? null, $row['usage_date'], $row['usage_at']),
+                fn (int $toolId): bool => ToolLifeService::countsInAnyCycle($projection[$toolId]['cycles'] ?? [], $row['usage_date'], $row['usage_at']),
             ));
             $row['counts_toward_life'] = $row['counting_tools'] > 0;
         }

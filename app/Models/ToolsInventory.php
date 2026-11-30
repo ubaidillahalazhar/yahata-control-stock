@@ -4,10 +4,12 @@ namespace App\Models;
 
 use App\Services\ToolingCalculatorService;
 use App\Services\ToolLifeService;
+use App\Services\ToolStationService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Carbon;
 
 /**
  * Master tooling (1 baris sheet "control stock").
@@ -25,8 +27,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property string|null $part_no
  * @property int $current_stock
  * @property int $life_time
- * @property int $life_used  Cache total pemakaian sejak reset terakhir (lihat ToolLifeService)
- * @property ?\Illuminate\Support\Carbon $life_started_at  Awal siklus sekarang; null = belum dilacak
+ * @property int $life_used Cache total pemakaian sejak reset terakhir (lihat ToolLifeService)
+ * @property ?Carbon $life_started_at Awal siklus sekarang; null = belum dilacak
  * @property array<int, float> $forecasts
  * @property array<int, string|null>|null $forecast_months
  * @property int $lead_time_days
@@ -66,6 +68,7 @@ class ToolsInventory extends Model
             'life_time' => 'integer',
             'life_used' => 'integer',
             'life_started_at' => 'datetime',
+            'stations_customized' => 'boolean',
             'lead_time_days' => 'integer',
             'forecasts' => 'array',
             'forecast_months' => 'array',
@@ -76,6 +79,11 @@ class ToolsInventory extends Model
     {
         static::saved(static function (self $tool): void {
             $tool->calculationCache = null;
+        });
+
+        // Station otomatis dari kolom Step (import master memakai ToolStationService::sync()).
+        static::created(static function (self $tool): void {
+            ToolStationService::ensure($tool);
         });
     }
 
@@ -101,6 +109,12 @@ class ToolsInventory extends Model
     public function isLifeTracked(): bool
     {
         return $this->life_started_at !== null;
+    }
+
+    /** Station tempat tool dipasang (min. 1); life dilacak per station. */
+    public function stations(): HasMany
+    {
+        return $this->hasMany(ToolStation::class, 'tool_id')->orderBy('position')->orderBy('id');
     }
 
     public function usageLogs(): HasMany

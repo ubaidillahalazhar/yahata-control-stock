@@ -108,8 +108,11 @@ class ToolUsageController extends Controller
      */
     public function reset(StoreToolUsageRequest $request, ToolsInventory $tool): RedirectResponse
     {
-        $wasTracked = $tool->isLifeTracked();
+        $toolWasTracked = $tool->isLifeTracked();
         $date = $request->validated('usage_date');
+        $stationIds = array_map('intval', $request->validated('station_ids') ?? []);
+        $stations = $tool->stations()->when($stationIds !== [], fn ($query) => $query->whereIn('id', $stationIds))->get();
+        $wasTracked = $stations->contains(fn ($station): bool => $station->isLifeTracked());
 
         $log = $this->life->reset(
             toolId: $tool->id,
@@ -118,15 +121,17 @@ class ToolUsageController extends Controller
             notes: $request->validated('notes') ?? ($wasTracked ? null : 'Aktivasi life manual'),
             // Hari ini → jam sekarang (baris Machine Result sebelum jam ini milik tool lama).
             usageAt: $date === now()->toDateString() ? now()->format('Y-m-d H:i:s') : null,
+            stationIds: $stationIds === [] ? null : $stationIds,
         );
 
+        $stationLabel = $tool->stations()->count() > 1 ? 'Station '.$stations->pluck('code')->join(', ').': ' : '';
         $message = $this->message(
             $log,
-            $wasTracked ? 'Siklus baru dimulai, life terpakai kembali ke 0' : 'Life tool mulai dilacak dari 0',
+            $stationLabel.($wasTracked ? 'Siklus baru dimulai, life terpakai kembali ke 0' : 'Life mulai dilacak dari 0'),
         );
 
         // Tanggal mundur: Machine Result yang sudah diupload untuk tanggal itu belum tercatat ke tool ini.
-        if (! $wasTracked && $date < now()->toDateString()) {
+        if (! $toolWasTracked && $date < now()->toDateString()) {
             $message .= sprintf(
                 ' PERHATIAN: aktivasi bertanggal mundur (%s) — pemakaian Machine Result yang sudah diupload sejak tanggal itu belum tercatat untuk tool ini. Upload ulang file Machine Result dengan mulai tanggal %1$s (tidak akan dobel).',
                 Carbon::parse($date)->format('d/m/Y'),
@@ -198,8 +203,7 @@ class ToolUsageController extends Controller
 
         $message = match (true) {
             $usage->isCancelled() => 'Input ini sudah dibatalkan / dikoreksi sebelumnya.',
-            $usage->user_id !== $request->user()?->id || $usage->batch_no !== null || ! $usage->isCorrectable()
-                => 'Anda hanya bisa mengubah input Pemakaian yang Anda catat sendiri. Hubungi admin untuk input ini.',
+            $usage->user_id !== $request->user()?->id || $usage->batch_no !== null || ! $usage->isCorrectable() => 'Anda hanya bisa mengubah input Pemakaian yang Anda catat sendiri. Hubungi admin untuk input ini.',
             default => sprintf(
                 'Batas %d jam untuk mengubah input ini sudah lewat (sampai %s). Hubungi admin untuk koreksi.',
                 ToolUsageLog::PIC_CHANGE_WINDOW_HOURS,

@@ -43,6 +43,7 @@ class ToolUsageLog extends Model
 
     protected $fillable = [
         'tool_id',
+        'station_id',
         'type',
         'usage_date',
         'usage_at',
@@ -93,6 +94,12 @@ class ToolUsageLog extends Model
     }
 
     /** Baris lama yang dikoreksi oleh baris ini. */
+    /** Station yang diganti / diaktifkan (hanya RESET; USAGE berlaku untuk semua station aktif). */
+    public function station(): BelongsTo
+    {
+        return $this->belongsTo(ToolStation::class, 'station_id');
+    }
+
     /** Batch import Machine Result (nama "Batch 1 Collar"). */
     public function importBatch(): BelongsTo
     {
