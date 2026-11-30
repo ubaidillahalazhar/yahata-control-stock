@@ -7,7 +7,7 @@ use App\Exports\MasterToolingTemplateExport;
 use App\Http\Requests\ImportMasterRequest;
 use App\Models\StockTransaction;
 use App\Models\ToolsInventory;
-use App\Models\ToolUsageLog;
+use App\Models\UsageImportBatch;
 use App\Services\ToolingMasterSyncService;
 use Illuminate\Http\RedirectResponse;
 use Inertia\Inertia;
@@ -32,10 +32,7 @@ class ExcelSyncController extends Controller
             ->latest('id')
             ->first(['reference_no', 'pic_name', 'created_at']);
 
-        $lastUsageImport = ToolUsageLog::query()
-            ->whereNotNull('batch_no')
-            ->latest('id')
-            ->first(['batch_no', 'created_at']);
+        $lastUsageImport = UsageImportBatch::query()->latest('id')->first();
 
         return Inertia::render('Sync/Index', [
             'stats' => [
@@ -50,6 +47,7 @@ class ExcelSyncController extends Controller
                 ] : null,
                 'last_usage_import' => $lastUsageImport ? [
                     'batch_no' => $lastUsageImport->batch_no,
+                    'batch_label' => $lastUsageImport->label(),
                     'created_at' => $lastUsageImport->created_at?->format('d/m/Y H:i'),
                 ] : null,
             ],

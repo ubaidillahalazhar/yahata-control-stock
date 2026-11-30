@@ -55,6 +55,7 @@ export default function Create({ tools, selectedToolId, scope, reasons = [], act
         damage_reason: '',
         action: 'REPLACE_NEW',
         notes: '',
+        station_ids: [],
     });
 
     const isReplace = data.action === 'REPLACE_NEW';
@@ -97,9 +98,30 @@ export default function Create({ tools, selectedToolId, scope, reasons = [], act
         tool && data.actual_shot_count !== '' && !countPending && tool.life_time > 0
             ? Math.round((shotCount / tool.life_time) * 100)
             : null;
+    // Multi-station: PIC mencentang station yang diganti; life per station.
+    const stations = tool?.stations ?? [];
+    const multiStation = stations.length > 1;
+    const pickedStations = multiStation ? stations.filter((station) => data.station_ids.includes(station.id)) : stations;
+    const trackedPicked = pickedStations.filter((station) => station.life_tracked);
+    // Station belum dilacak: laporan ini hanya MENGAKTIFKAN life — tidak ada angka sistem untuk dibandingkan.
+    const tracked = pickedStations.length > 0 ? trackedPicked.length > 0 : tool?.life_tracked !== false;
+    // Angka sistem pembanding counter = station terlama (life terbesar) di antara yang diganti.
+    const systemLife =
+        trackedPicked.length > 0 ? Math.max(...trackedPicked.map((station) => station.life_used)) : (tool?.life_used ?? 0);
     // Hanya ganti baru yang menutup siklus life → hanya itu yang dibandingkan dengan sistem.
     const comparison =
-        tool && isReplace && !countPending ? compareCounter(data.actual_shot_count, tool.life_used ?? 0) : null;
+        tool && tracked && isReplace && !countPending ? compareCounter(data.actual_shot_count, systemLife) : null;
+
+    const chooseTool = (id) => setData((current) => ({ ...current, tool_id: id, station_ids: [] }));
+    const toggleStation = (stationId) =>
+        setData((current) => {
+            const next = current.station_ids.includes(stationId)
+                ? current.station_ids.filter((id) => id !== stationId)
+                : [...current.station_ids, stationId];
+
+            // Qty diganti mengikuti jumlah station (masih bisa diubah manual).
+            return { ...current, station_ids: next, qty_replaced: Math.max(1, next.length) };
+        });
 
     const submit = (event) => {
         event.preventDefault();
@@ -116,6 +138,7 @@ export default function Create({ tools, selectedToolId, scope, reasons = [], act
             ...payload,
             count_pending: countPending,
             actual_shot_count: countPending ? null : payload.actual_shot_count,
+            station_ids: isReplace && multiStation ? payload.station_ids : [],
         }));
         post('/damage-reports', { preserveScroll: true });
     };
@@ -156,7 +179,7 @@ export default function Create({ tools, selectedToolId, scope, reasons = [], act
                     <ToolCombobox
                         tools={options}
                         value={data.tool_id}
-                        onChange={(id) => setData('tool_id', id)}
+                        onChange={chooseTool}
                         invalid={Boolean(errors.tool_id)}
                         size="lg"
                     />
@@ -227,6 +250,52 @@ export default function Create({ tools, selectedToolId, scope, reasons = [], act
 
                 <Section number={3} title="Detail Kerusakan">
                     <div className="space-y-4">
+                        {tool && multiStation && isReplace && (
+                            <Field
+                                label="Station yang diganti"
+                                required
+                                error={errors.station_ids ?? errors['station_ids.0']}
+                                hint={`Tool ini terpasang di ${stations.length} station — centang yang diganti saja`}
+                            >
+                                <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                                    {stations.map((station) => {
+                                        const active = data.station_ids.includes(station.id);
+
+                                        return (
+                                            <button
+                                                key={station.id}
+                                                type="button"
+                                                onClick={() => toggleStation(station.id)}
+                                                aria-pressed={active}
+                                                className={cn(
+                                                    'flex flex-col items-start rounded-lg border px-3 py-2 text-left transition',
+                                                    active
+                                                        ? 'border-blue-600 bg-blue-50 ring-2 ring-blue-600/30'
+                                                        : 'border-slate-300 bg-white',
+                                                )}
+                                            >
+                                                <span className="flex w-full items-center justify-between text-base font-bold">
+                                                    {station.code}
+                                                    <span
+                                                        className={cn(
+                                                            'flex size-5 items-center justify-center rounded border text-xs',
+                                                            active ? 'border-blue-600 bg-blue-600 text-white' : 'border-slate-300',
+                                                        )}
+                                                    >
+                                                        {active ? '✓' : ''}
+                                                    </span>
+                                                </span>
+                                                <span className="text-[11px] text-slate-500 tabular-nums">
+                                                    {station.life_tracked
+                                                        ? `Life ${station.life_usage_percent}% · ${formatInt(station.life_used)} pcs`
+                                                        : 'Belum dilacak'}
+                                                </span>
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+                            </Field>
+                        )}
                         <div className="grid grid-cols-2 gap-3">
                             <Field label="Qty Diganti" required error={errors.qty_replaced}>
                                 <div className="flex items-stretch">
@@ -258,12 +327,14 @@ export default function Create({ tools, selectedToolId, scope, reasons = [], act
                                 </div>
                             </Field>
                             <Field
-                                label="Aktual Shot Count"
-                                required={!countPending}
+                                label={tracked ? 'Aktual Shot Count' : 'Aktual Shot Count (opsional)'}
+                                required={!countPending && tracked}
                                 error={errors.actual_shot_count}
                                 hint={
                                     countPending
                                         ? 'Diisi nanti dari Riwayat'
+                                        : !tracked && data.actual_shot_count === ''
+                                          ? 'Boleh kosong untuk tool lama'
                                         : lifeUsage !== null
                                           ? `${lifeUsage}% dari life time`
                                           : 'Angka counter mesin'
@@ -304,8 +375,27 @@ export default function Create({ tools, selectedToolId, scope, reasons = [], act
                             <p className="text-xs font-semibold text-red-600">{errors.count_pending}</p>
                         )}
 
-                        {tool && isReplace && !countPending && (
-                            <ShotCountCompare system={tool.life_used ?? 0} comparison={comparison} mode="close" />
+                        {tool && tracked && isReplace && !countPending && (
+                            <ShotCountCompare system={systemLife} comparison={comparison} mode="close" />
+                        )}
+                        {tool && !tracked && (
+                            <p className="rounded-lg border border-sky-200 bg-sky-50 px-3 py-2.5 text-sm text-sky-900">
+                                {isReplace ? (
+                                    <>
+                                        <b>Aktivasi life time:</b>{' '}
+                                        {multiStation
+                                            ? `station ${pickedStations.map((station) => station.code).join(', ') || 'yang dipilih'}`
+                                            : 'tool ini'}{' '}
+                                        belum dilacak. Setelah laporan Ganti Baru ini disimpan, life-nya mulai dihitung dari{' '}
+                                        <b>0</b> sejak saat ini.
+                                    </>
+                                ) : (
+                                    <>
+                                        Life tool ini <b>belum dilacak</b>. Pelacakan dimulai saat tool diganti baru
+                                        (pilih tindakan Ganti Baru).
+                                    </>
+                                )}
+                            </p>
                         )}
 
                         <Field label="Alasan Kerusakan" required error={errors.damage_reason}>

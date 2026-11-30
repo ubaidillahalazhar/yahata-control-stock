@@ -35,12 +35,14 @@ class ToolController extends Controller
     {
         $transactions = $tool->stockTransactions()->latest('id')->limit(50)->get();
         $damageReports = $tool->damageReports()->latest('id')->limit(20)->get();
-        $usageLogs = $tool->usageLogs()->with('corrects:id,usage_date,qty')->orderByDesc('usage_date')->orderByDesc('id')->limit(30)->get();
+        $tool->load('stations');
+        $usageLogs = $tool->usageLogs()->with(['corrects:id,usage_date,qty', 'importBatch', 'station:id,code'])->orderByDesc('usage_date')->orderByDesc('id')->limit(30)->get();
 
         return Inertia::render('Tools/Show', [
             'tool' => (new ToolingResource($tool))->resolve(),
             ...$this->forecastVsActual($tool),
             'usageLogs' => ToolUsageLogResource::collection($usageLogs)->resolve(),
+            'lifeHistory' => app(ToolLifeService::class)->history($tool),
             'transactions' => StockTransactionResource::collection($transactions)->resolve(),
             'damageReports' => DamageReportResource::collection($damageReports)->resolve(),
         ]);

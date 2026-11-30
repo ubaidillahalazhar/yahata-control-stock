@@ -224,6 +224,11 @@ export default function Index({ reports, summary, filters, reasons, actions, att
                                             >
                                                 {report.cuts_stock ? 'REPLACE NEW' : 'REGRIND / REPAIR'}
                                             </span>
+                                            {report.station_codes?.length > 1 && (
+                                                <p className="mt-0.5 text-[11px] font-semibold text-slate-600">
+                                                    Station {report.station_codes.join(', ')}
+                                                </p>
+                                            )}
                                         </td>
                                         <td className="px-3 py-2 text-right font-bold tabular-nums">
                                             {formatInt(report.qty_replaced)}

@@ -3,12 +3,12 @@ import { CircleCheck, Gauge, TriangleAlert } from 'lucide-react';
 import { useState } from 'react';
 import { Button, Card, CardHeader, Stat, cn } from '@/Components/ui';
 import { formatInt } from '@/lib/format';
-import { LIFE_TONES, lifeSummary } from '@/lib/life';
+import { lifeSummary, toneOf } from '@/lib/life';
 
 const heldCount = (row) => Object.keys(row.held_tools ?? {}).length;
 
 /** Baris End ini punya tool yang ditahan (duplikat J/O + Lot, atau sudah tercakup laporan Ganti Baru). */
-const isHeld = (row) => row.duplicate !== null || heldCount(row) > 0;
+const isHeld = (row) => row.tool_ids.length > 0 && (row.duplicate !== null || heldCount(row) > 0);
 
 /**
  * Review hasil upload Machine Result sebelum diterapkan.
@@ -28,9 +28,9 @@ export default function UsageImportReview({ preview, onClose }) {
             return next;
         });
 
-    /** Tool yang benar-benar bertambah dari satu baris End. */
+    /** Tool yang benar-benar ditulis dari satu baris End (baris "sama" dilewati server). */
     const addedTools = (row) => {
-        if (row.problems.length > 0) return [];
+        if (row.problems.length > 0 || row.status === 'same') return [];
         if (included.has(row.row)) return row.tool_ids;
         if (row.duplicate !== null) return [];
         return row.tool_ids.filter((toolId) => !(String(toolId) in (row.held_tools ?? {})));
@@ -45,13 +45,13 @@ export default function UsageImportReview({ preview, onClose }) {
         const extra = preview.rows
             .filter((row) => included.has(row.row) && row.problems.length === 0 && row.tool_ids.includes(tool.tool_id))
             .filter((row) => row.duplicate !== null || String(tool.tool_id) in (row.held_tools ?? {}))
-            .filter((row) => !tool.last_reset_date || row.usage_date >= tool.last_reset_date)
+            .filter((row) => tool.tracked && row.usage_at > tool.cycle_start_at)
             .reduce((sum, row) => sum + row.qty, 0);
 
         return {
             ...tool,
-            before: lifeSummary(tool.life_time, tool.life_used_before),
-            after: lifeSummary(tool.life_time, tool.life_used_after + extra),
+            before: lifeSummary(tool.life_time, tool.life_used_before, tool.tracked),
+            after: lifeSummary(tool.life_time, tool.life_used_after + extra, tool.tracked),
         };
     });
 
@@ -68,7 +68,7 @@ export default function UsageImportReview({ preview, onClose }) {
         <Card className="mt-5">
             <CardHeader
                 icon={Gauge}
-                title={`Review Import Machine Result · ${preview.period_label}`}
+                title={`Review Import Machine Result · mulai ${preview.start_label}`}
                 subtitle={`File: ${preview.file_name} · belum ada data yang dimasukkan`}
                 actions={
                     <label className="flex items-center gap-2 text-sm font-semibold text-slate-700">
@@ -95,9 +95,13 @@ export default function UsageImportReview({ preview, onClose }) {
                     value={formatInt(preview.summary.held_rows)}
                     valueClassName={preview.summary.held_rows ? 'text-amber-700' : undefined}
                 />
-                <Stat label="Tool terdampak" value={formatInt(preview.summary.tools)} />
-                <Stat label="Akan dimasukkan" value={`${formatInt(entries)} baris`} />
-                <Stat label="Total pcs (per tool)" value={formatInt(totalQty)} />
+                <Stat label="Baru" value={formatInt(preview.summary.new_rows)} valueClassName="text-emerald-700" />
+                <Stat
+                    label="Update (berubah / sama)"
+                    value={`${formatInt(preview.summary.changed_rows)} / ${formatInt(preview.summary.same_rows)}`}
+                    valueClassName={preview.summary.changed_rows ? 'text-blue-700' : undefined}
+                />
+                <Stat label="Akan ditulis" value={`${formatInt(entries)} baris`} />
             </div>
 
             {hasErrors && (
@@ -106,17 +110,16 @@ export default function UsageImportReview({ preview, onClose }) {
                     merah di file Machine Result, lalu upload ulang.
                 </Notice>
             )}
-            {preview.previous && (
+            {preview.summary.changed_rows > 0 && (
                 <Notice tone="blue">
-                    Periode {preview.period_label} sudah pernah diimport ({formatInt(preview.previous.rows)} baris,{' '}
-                    {preview.previous.batches.join(', ')}). Saat diterapkan, import lama itu <b>dibatalkan</b> dan
-                    diganti file ini. Pastikan file ini berisi semua mesin untuk periode tersebut.
+                    {formatInt(preview.summary.changed_rows)} baris End (mesin + part + tanggal &amp; jam sama) sudah pernah
+                    diimport dengan jumlah berbeda — data lama <b>diupdate</b> ke angka file ini.
                 </Notice>
             )}
             {preview.other_inputs && (
                 <Notice tone="amber">
                     Ada {formatInt(preview.other_inputs.rows)} input pemakaian lain (manual / template lama, total{' '}
-                    {formatInt(preview.other_inputs.total_qty)} pcs) di periode ini untuk {formatInt(preview.other_inputs.tools)}{' '}
+                    {formatInt(preview.other_inputs.total_qty)} pcs) sejak {preview.start_label} untuk {formatInt(preview.other_inputs.tools)}{' '}
                     tool yang sama. Input itu <b>tidak ikut diganti</b> — cek di Riwayat Pemakaian agar tidak terhitung
                     dobel.
                 </Notice>
@@ -127,9 +130,22 @@ export default function UsageImportReview({ preview, onClose }) {
                     Lot No. muncul dua kali di file. Tidak dimasukkan, kecuali Anda centang "Tetap masukkan".
                 </Notice>
             )}
-            {(preview.summary.outside_period_rows > 0 || preview.summary.zero_rows > 0) && (
+            <p className="border-b border-slate-200 px-4 py-2 text-xs text-slate-500">
+                {formatInt(preview.summary.tools)} tool terdampak · total {formatInt(totalQty)} pcs per tool dari baris yang
+                ditulis.
+            </p>
+            {(preview.summary.inactive_tools > 0 || preview.summary.inactive_rows > 0) && (
+                <p className="border-b border-slate-200 bg-slate-50 px-4 py-2 text-xs text-slate-600">
+                    Dilewati karena <b>life belum aktif</b>: {formatInt(preview.summary.inactive_tools)} tool
+                    {preview.summary.inactive_rows > 0 &&
+                        ` · ${formatInt(preview.summary.inactive_rows)} baris End tanpa tool aktif`}
+                    . Pemakaian hanya dicatat setelah tool diganti lewat form kerusakan (Ganti Baru), mulai dari jam
+                    penggantian.
+                </p>
+            )}
+            {(preview.summary.before_start_rows > 0 || preview.summary.zero_rows > 0) && (
                 <p className="border-b border-slate-200 px-4 py-2 text-xs text-slate-500">
-                    Diabaikan: {formatInt(preview.summary.outside_period_rows)} baris End di luar {preview.period_label}
+                    Diabaikan: {formatInt(preview.summary.before_start_rows)} baris End sebelum {preview.start_label}
                     {preview.summary.zero_rows > 0 && ` · ${formatInt(preview.summary.zero_rows)} baris End 0 pcs`}.
                 </p>
             )}
@@ -171,7 +187,8 @@ export default function UsageImportReview({ preview, onClose }) {
                                     <td className="px-3 py-2">
                                         <p className="font-bold">{row.machine_name}</p>
                                         <p className="font-mono text-xs text-slate-500">
-                                            {row.part_no} · {formatInt(row.tools_count)} tool
+                                            {row.part_no} · {formatInt(row.recorded_tools ?? row.tools_count)} dari{' '}
+                                            {formatInt(row.tools_count)} tool dicatat
                                         </p>
                                     </td>
                                     <td className={cn('px-3 py-2 whitespace-nowrap', cellError('input_date'))}>
@@ -219,16 +236,21 @@ export default function UsageImportReview({ preview, onClose }) {
                                                 </label>
                                             </div>
                                         ) : (
-                                            <span className="inline-flex items-center gap-1 font-semibold text-emerald-700">
-                                                <CircleCheck className="size-3.5" /> OK
-                                            </span>
+                                            <RowStatus row={row} />
                                         )}
-                                        {row.problems.length === 0 && !row.counts_toward_life && (
+                                        {row.problems.length === 0 && row.status !== 'inactive' && row.inactive_tools > 0 && (
                                             <p className="mt-1 text-slate-500">
-                                                Sebelum Ganti Tool terakhir — tidak menambah life tool sekarang (tetap
-                                                masuk Actual).
+                                                {formatInt(row.inactive_tools)} tool dilewati — life belum aktif pada jam ini.
                                             </p>
                                         )}
+                                        {row.problems.length === 0 &&
+                                            row.status !== 'inactive' &&
+                                            row.counting_tools < row.recorded_tools && (
+                                                <p className="mt-1 text-slate-500">
+                                                    {formatInt(row.recorded_tools - row.counting_tools)} tool: sebelum Ganti
+                                                    Tool terakhir — masuk riwayat siklus lama, tidak menambah life sekarang.
+                                                </p>
+                                            )}
                                     </td>
                                 </tr>
                             );
@@ -278,7 +300,7 @@ export default function UsageImportReview({ preview, onClose }) {
                         <p className="mb-2 flex items-center gap-2 rounded-md bg-red-50 px-3 py-2 text-xs font-semibold text-red-800">
                             <TriangleAlert className="size-4 shrink-0" />
                             {overLimit} tool akan melewati 100% life time. Biasanya ada Ganti Tool yang belum diinput —
-                            input dulu di aplikasi (detail tool → Ganti Tool), lalu upload ulang file periode ini.
+                            input dulu di aplikasi (detail tool → Ganti Tool), lalu upload ulang file yang sama.
                         </p>
                     )}
                     <div className="max-h-64 overflow-auto rounded-md border border-slate-200">
@@ -299,18 +321,17 @@ export default function UsageImportReview({ preview, onClose }) {
                                             <p className="font-mono text-[13px] font-bold">{tool.tools_name_yes}</p>
                                             <p className="text-xs text-slate-500">
                                                 {tool.tools_name} · {tool.machine_name}
-                                                {tool.last_reset_date &&
-                                                    ` · Ganti Tool terakhir ${tool.last_reset_date.split('-').reverse().join('/')}`}
+                                                {tool.cycle_start_display && ` · dilacak sejak ${tool.cycle_start_display}`}
                                             </p>
                                         </td>
                                         <td className="px-3 py-2 text-right tabular-nums">{formatInt(tool.life_time)}</td>
-                                        <td className={cn('px-3 py-2 text-right tabular-nums', LIFE_TONES[tool.before.level].text)}>
+                                        <td className={cn('px-3 py-2 text-right tabular-nums', toneOf(tool.before.level).text)}>
                                             {tool.before.percent}%
                                         </td>
                                         <td
                                             className={cn(
                                                 'px-3 py-2 text-right font-bold tabular-nums',
-                                                LIFE_TONES[tool.after.level].text,
+                                                toneOf(tool.after.level).text,
                                             )}
                                         >
                                             {tool.after.percent}%
@@ -324,7 +345,7 @@ export default function UsageImportReview({ preview, onClose }) {
                                                     {tool.before.status} → {tool.after.status}
                                                 </span>
                                             ) : (
-                                                <span className={LIFE_TONES[tool.after.level].text}>{tool.after.status}</span>
+                                                <span className={toneOf(tool.after.level).text}>{tool.after.status}</span>
                                             )}
                                         </td>
                                     </tr>
@@ -352,11 +373,34 @@ export default function UsageImportReview({ preview, onClose }) {
                     loading={form.processing}
                     disabled={hasErrors || !preview.token || entries === 0}
                 >
-                    <Gauge className="size-4" /> {preview.previous ? 'Ganti & Terapkan' : 'Terapkan'}{' '}
-                    {formatInt(entries)} Baris Pemakaian
+                    <Gauge className="size-4" /> Terapkan {formatInt(entries)} Baris Pemakaian
                 </Button>
             </div>
         </Card>
+    );
+}
+
+function RowStatus({ row }) {
+    if (row.status === 'inactive') {
+        return <span className="font-semibold text-slate-500">Dilewati — life tool belum aktif</span>;
+    }
+
+    if (row.status === 'same') {
+        return <span className="font-semibold text-slate-500">Update (sama) — dilewati</span>;
+    }
+
+    if (row.status === 'changed') {
+        return (
+            <span className="font-semibold text-blue-700">
+                Update (berubah: {row.old_qty !== null ? formatInt(row.old_qty) : '—'} → {formatInt(row.qty)})
+            </span>
+        );
+    }
+
+    return (
+        <span className="inline-flex items-center gap-1 font-semibold text-emerald-700">
+            <CircleCheck className="size-3.5" /> Baru
+        </span>
     );
 }
 

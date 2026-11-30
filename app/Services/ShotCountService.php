@@ -5,8 +5,10 @@ namespace App\Services;
 use App\Enums\DamageAction;
 use App\Models\DamageReport;
 use App\Models\ToolsInventory;
+use App\Models\ToolStation;
 use App\Notifications\AdminAlert;
 use App\Notifications\DamageCountOverdue;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -19,6 +21,8 @@ use Illuminate\Validation\ValidationException;
  *
  * - Laporan kerusakan REPLACE_NEW menutup siklus: snapshot life sistem, selisih counter vs
  *   sistem (positif → ADJUST, negatif → ditandai untuk ditinjau admin), lalu reset life.
+ * - Tool yang BELUM DILACAK: laporan Ganti Baru pertama hanya MENGAKTIFKAN life (mulai 0 pada
+ *   jam laporan). Tidak ada snapshot / selisih karena sistem belum punya angka pembanding.
  */
 final class ShotCountService
 {
@@ -50,12 +54,23 @@ final class ShotCountService
      * Tutup siklus life tool untuk laporan REPLACE_NEW. Dipanggil di dalam transaksi
      * DamageReportService setelah laporan dibuat; `$tool` sudah di-lock.
      */
-    public function closeCycle(DamageReport $report, ToolsInventory $tool): void
+    public function closeCycle(DamageReport $report, ToolsInventory $tool, ?array $stationIds = null): void
     {
-        $report->system_shot_count = (int) $tool->life_used;
-        $report->life_time_snapshot = (int) $tool->life_time;
+        // Multi-station: hanya station yang dicentang PIC yang ditutup siklusnya. Angka sistem
+        // pembanding counter = station terlama (life terbesar) di antara yang diganti & sudah dilacak.
+        ToolStationService::ensure($tool);
+        $stations = ToolStation::query()->where('tool_id', $tool->id)
+            ->when($stationIds !== null, fn ($query) => $query->whereIn('id', $stationIds))
+            ->orderBy('position')->orderBy('id')
+            ->get();
+        $trackedLife = $stations->filter(fn (ToolStation $station): bool => $station->isLifeTracked())->pluck('life_used');
+        $tracked = $trackedLife->isNotEmpty();
 
-        if ($report->actual_shot_count !== null) {
+        $report->station_codes = $stations->pluck('code')->all();
+        $report->life_time_snapshot = (int) $tool->life_time;
+        $report->system_shot_count = $tracked ? (int) $trackedLife->max() : null;
+
+        if ($tracked && $report->actual_shot_count !== null) {
             $this->applyVariance($report);
         }
 
@@ -63,8 +78,10 @@ final class ShotCountService
             toolId: $tool->id,
             usageDate: $report->reported_at->toDateString(),
             picName: $report->operator_name,
-            notes: 'Ganti baru — '.$report->report_no,
+            notes: ($tracked ? 'Ganti baru — ' : 'Ganti baru (aktivasi life) — ').$report->report_no,
             damageReportId: $report->id,
+            usageAt: $report->reported_at->format('Y-m-d H:i:s'),
+            stationIds: $stations->pluck('id')->all(),
         );
     }
 
@@ -87,7 +104,11 @@ final class ShotCountService
                 'count_pending' => false,
                 'count_filled_at' => now(),
             ]);
-            $this->applyVariance($report);
+
+            // Laporan aktivasi (tool belum dilacak saat itu) tidak punya angka sistem → tanpa selisih.
+            if ($report->system_shot_count !== null) {
+                $this->applyVariance($report);
+            }
             $report->save();
 
             return $report;
@@ -95,11 +116,12 @@ final class ShotCountService
     }
 
     /**
-     * Tanggal pengecekan counter terakhir per tool (laporan kerusakan Ganti Baru).
-     * Baris import Excel bertanggal ≤ tanggal ini kemungkinan terhitung dobel → ditahan di preview.
+     * Waktu pengecekan counter terakhir per tool (laporan kerusakan Ganti Baru yang membandingkan
+     * counter dengan sistem). Baris import ≤ waktu ini sudah tercakup koreksi count → ditahan di preview.
+     * Laporan aktivasi (tool belum dilacak) tidak punya angka sistem → tidak menahan apa pun.
      *
      * @param  list<int>  $toolIds
-     * @return array<int, array{date: string, source: string}>
+     * @return array<int, array{date: string, at: string, source: string}>
      */
     public static function latestCheckpoints(array $toolIds): array
     {
@@ -112,10 +134,10 @@ final class ShotCountService
             if ($at === null) {
                 return;
             }
-            $date = substr($at, 0, 10);
+            $at = Carbon::parse($at)->format('Y-m-d H:i:s');
 
-            if (! isset($checkpoints[$toolId]) || $date > $checkpoints[$toolId]['date']) {
-                $checkpoints[$toolId] = ['date' => $date, 'source' => $source];
+            if (! isset($checkpoints[$toolId]) || $at > $checkpoints[$toolId]['at']) {
+                $checkpoints[$toolId] = ['date' => substr($at, 0, 10), 'at' => $at, 'source' => $source];
             }
         };
 

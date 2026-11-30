@@ -8,9 +8,11 @@ use App\Http\Requests\StoreToolUsageRequest;
 use App\Imports\MachineResultImport;
 use App\Models\ToolsInventory;
 use App\Models\ToolUsageLog;
+use App\Models\UsageImportBatch;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Maatwebsite\Excel\Facades\Excel;
@@ -25,10 +27,13 @@ use Throwable;
  *    Machine Name dicocokkan tanpa peduli urutan & tanda baca ("CBP-136 (BF-01)" = "BF-01 CBP-136").
  *  - Mesin / part yang tidak ada di master dilewati (ditampilkan saat review), bukan error.
  *  - PIC = Operator dari baris Start pasangannya (Machine Name + J/O No. + Lot No.); cadangan Input User.
- *  - Periode (bulan) dipilih saat upload; hanya baris End bertanggal di bulan itu yang diambil.
- *  - Upload ulang periode yang sama MENGGANTIKAN import sebelumnya (dibatalkan, bukan dihapus).
+ *  - "Mulai tanggal" dipilih saat upload (default hari ini); hanya baris End bertanggal ≥ itu yang diambil.
+ *  - Kunci update: mesin + part + Input Date LENGKAP DENGAN JAM. Kunci yang sudah pernah diimport
+ *    dengan jumlah berbeda → baris lama dibatalkan & diganti; jumlah sama → tidak ditulis ulang.
+ *    Baris End dengan jam berbeda tetap terpisah (4 baris End di satu hari = 4 baris pemakaian).
  *  - Baris salah untuk mesin yang ada di master → tidak ada yang dimasukkan (all-or-nothing).
- *  - Tool + tanggal ≤ counter laporan kerusakan Ganti Baru ditahan, kecuali dicentang saat review.
+ *  - Tool + jam ≤ counter laporan kerusakan Ganti Baru ditahan, kecuali dicentang saat review.
+ *  - Tool belum dilacak: baris tetap disimpan (riwayat & Actual) tetapi tidak menambah life.
  */
 final class UsageImportService
 {
@@ -55,6 +60,7 @@ final class UsageImportService
         'jo_no' => 'jono',
         'lot_no' => 'lotno',
         'part_no' => 'partno',
+        'category' => 'category',
         'shift' => 'shift',
         'qty' => 'resultqtypcs',
     ];
@@ -66,17 +72,17 @@ final class UsageImportService
     public function __construct(private readonly ToolLifeService $life) {}
 
     /**
-     * @param  string  $period  Y-m
+     * @param  string  $startDate  Y-m-d — baris End sebelum tanggal ini diabaikan
      * @return array<string, mixed>
      */
-    public function preview(UploadedFile|string $file, string $period): array
+    public function preview(UploadedFile|string $file, string $startDate): array
     {
         $import = new MachineResultImport;
         Excel::import($import, $file);
 
         [$headerIndex, $columns] = self::findHeader($import->rows);
-        $periodStart = CarbonImmutable::createFromFormat('!Y-m', $period)->startOfMonth();
-        $periodLabel = $periodStart->locale('id')->translatedFormat('F Y');
+        $start = CarbonImmutable::createFromFormat('!Y-m-d', $startDate);
+        $startLabel = $start->format('d/m/Y');
         $today = CarbonImmutable::today();
 
         $tools = ToolsInventory::query()->get(['id', 'tools_name_yes', 'tools_name', 'machine_name', 'part_no', 'life_time', 'life_used']);
@@ -113,7 +119,8 @@ final class UsageImportService
         $parsed = [];
         $skipped = [];
         $seenJobs = [];
-        $outsidePeriod = 0;
+        $seenTimes = [];
+        $beforeStart = 0;
         $zeroRows = 0;
 
         foreach ($records as $record) {
@@ -128,8 +135,8 @@ final class UsageImportService
             [$at, $dateReason] = self::dateTime($cells['input_date']);
 
             if ($matched === null) {
-                // Di luar master: dilewati. Hitung hanya baris di periode ini (atau tanggal tak terbaca).
-                if ($at === null || $at->format('Y-m') === $period) {
+                // Di luar master: dilewati. Hitung hanya baris sejak mulai tanggal (atau tanggal tak terbaca).
+                if ($at === null || $at->greaterThanOrEqualTo($start)) {
                     $key = mb_strtoupper(($machine ?? '(kosong)').' | '.($partNo ?? '(kosong)'));
                     $skipped[$key] ??= [
                         'machine_name' => $machine ?? '(kosong)',
@@ -147,8 +154,8 @@ final class UsageImportService
                 continue;
             }
 
-            if ($at !== null && $at->format('Y-m') !== $period) {
-                $outsidePeriod++;
+            if ($at !== null && $at->lessThan($start)) {
+                $beforeStart++;
 
                 continue;
             }
@@ -186,25 +193,40 @@ final class UsageImportService
                 'part_no' => $partNo,
                 'jo_no' => self::text($cells['jo_no']),
                 'lot_no' => self::text($cells['lot_no']),
-                'shift' => self::text($cells['shift']),
+                'shift' => self::text($cells['shift'] ?? null),
+                'category' => self::text($cells['category'] ?? null),
                 'usage_date' => $at?->toDateString(),
+                'usage_at' => $at?->format('Y-m-d H:i:s'),
                 'usage_date_display' => $at?->format('d/m/Y H:i') ?? self::text($cells['input_date']),
                 'qty' => $qty,
                 'qty_display' => $qty === null ? self::text($cells['qty']) : null,
                 'pic_name' => $pic,
+                // Semua tool mesin + part ini; tool_ids = yang dicatat (life aktif pada jam itu).
+                'all_tool_ids' => $matched->pluck('id')->all(),
                 'tool_ids' => $matched->pluck('id')->all(),
+                'inactive_tools' => 0,
                 'problems' => $problems,
                 'duplicate' => null,
                 'held_tools' => [],
+                'status' => null,
+                'old_qty' => null,
             ];
 
-            if ($problems === [] && $row['jo_no'] !== null) {
-                $jobKey = self::jobKey($cells);
+            if ($problems === []) {
+                // Kunci update (mesin + part + jam) atau J/O + Lot muncul dua kali di file → ditahan.
+                $timeKey = self::machineKey($machine).'|'.self::partKey($partNo).'|'.$row['usage_at'];
+                $jobKey = $row['jo_no'] !== null ? self::jobKey($cells) : null;
 
-                if (isset($seenJobs[$jobKey])) {
+                if (isset($seenTimes[$timeKey])) {
+                    $row['duplicate'] = "Mesin + Part No. + Input Date (jam) sama dengan baris End {$seenTimes[$timeKey]} di file ini";
+                } elseif ($jobKey !== null && isset($seenJobs[$jobKey])) {
                     $row['duplicate'] = "J/O No. + Lot No. sama dengan baris End {$seenJobs[$jobKey]} di file ini";
                 } else {
-                    $seenJobs[$jobKey] = $row['row'];
+                    $seenTimes[$timeKey] = $row['row'];
+
+                    if ($jobKey !== null) {
+                        $seenJobs[$jobKey] = $row['row'];
+                    }
                 }
             }
 
@@ -215,13 +237,25 @@ final class UsageImportService
             throw ValidationException::withMessages([
                 'usage_file' => $records === []
                     ? 'Tidak ada baris data pada file.'
-                    : "Tidak ada baris End untuk mesin di master pada periode {$periodLabel}. Cek periode yang dipilih.",
+                    : "Tidak ada baris End untuk mesin di master sejak {$startLabel}. Cek mulai tanggal yang dipilih.",
             ]);
         }
 
-        $parsed = self::markCounterOverlaps($parsed);
+        $parsed = self::markCounterOverlaps(self::onlyActiveTools($parsed));
         $valid = array_values(array_filter($parsed, fn (array $row): bool => $row['problems'] === []));
         $errorRows = count($parsed) - count($valid);
+
+        // Baris yang sudah pernah diimport (kunci tool + jam) → status Baru / Update (sama) / Update (berubah).
+        $validToolIds = [];
+
+        foreach ($valid as $row) {
+            array_push($validToolIds, ...$row['tool_ids']);
+        }
+
+        $existing = ToolLifeService::existingMachineResult(
+            array_values(array_unique($validToolIds)),
+            array_values(array_unique(array_column($valid, 'usage_at'))),
+        );
 
         // Simulasi life per tool: semua baris valid kecuali yang ditahan (default preview).
         $byTool = [];
@@ -231,33 +265,52 @@ final class UsageImportService
                 $byTool[$toolId] ??= [];
 
                 if ($row['duplicate'] === null && ! isset($row['held_tools'][$toolId])) {
-                    $byTool[$toolId][] = ['usage_date' => $row['usage_date'], 'qty' => $row['qty']];
+                    $byTool[$toolId][] = ['usage_date' => $row['usage_date'], 'usage_at' => $row['usage_at'], 'qty' => $row['qty']];
                 }
             }
         }
 
-        $projection = $byTool === [] ? [] : $this->life->projectPeriod($byTool, $period);
+        $projection = $byTool === [] ? [] : $this->life->projectMachineResult($byTool, $existing);
+        $matchedToolIds = array_values(array_unique(array_merge([], ...array_column($valid, 'all_tool_ids'))));
         $toolsById = $tools->keyBy('id');
 
         foreach ($parsed as &$row) {
-            $row['tools_count'] = count($row['tool_ids']);
-            $row['counts_toward_life'] = $row['usage_date'] !== null && array_reduce(
+            $row['tools_count'] = count($row['all_tool_ids']);
+            $row['recorded_tools'] = count($row['tool_ids']);
+
+            if ($row['problems'] === []) {
+                $old = array_values(array_filter(array_map(
+                    fn (int $toolId): ?int => $existing[ToolLifeService::usageKey($toolId, $row['usage_at'])]['qty'] ?? null,
+                    $row['tool_ids'],
+                ), fn (?int $qty): bool => $qty !== null));
+
+                $row['old_qty'] = $old[0] ?? null;
+                $row['status'] = match (true) {
+                    // Tidak ada tool dengan life aktif pada jam ini → baris tidak dicatat.
+                    $row['tool_ids'] === [] => 'inactive',
+                    $old === [] => 'new',
+                    count($old) === count($row['tool_ids']) && array_unique($old) === [$row['qty']] => 'same',
+                    default => 'changed',
+                };
+            }
+
+            // Berapa tool yang life-nya benar-benar bertambah (dilacak & setelah awal siklus).
+            $row['counting_tools'] = $row['usage_date'] === null ? 0 : count(array_filter(
                 $row['tool_ids'],
-                fn (bool $carry, int $toolId): bool => $carry || ($projection[$toolId]['last_reset_date'] ?? null) === null
-                    || $row['usage_date'] >= $projection[$toolId]['last_reset_date'],
-                false,
-            );
+                fn (int $toolId): bool => ToolLifeService::countsInAnyCycle($projection[$toolId]['cycles'] ?? [], $row['usage_date'], $row['usage_at']),
+            ));
+            $row['counts_toward_life'] = $row['counting_tools'] > 0;
         }
         unset($row);
 
-        $previous = self::previousImport($period);
         $token = (string) Str::uuid();
         $fileName = $file instanceof UploadedFile ? $file->getClientOriginalName() : basename($file);
+        $validRows = array_filter($parsed, fn (array $row): bool => $row['problems'] === []);
 
         if ($errorRows === 0) {
             Cache::put(self::CACHE_PREFIX.$token, [
                 'file_name' => $fileName,
-                'period' => $period,
+                'start_date' => $startDate,
                 'rows' => $valid,
             ], now()->addHours(self::CACHE_TTL_HOURS));
         }
@@ -265,12 +318,11 @@ final class UsageImportService
         return [
             'token' => $errorRows === 0 ? $token : null,
             'file_name' => $fileName,
-            'period' => $period,
-            'period_label' => $periodLabel,
+            'start_date' => $startDate,
+            'start_label' => $startLabel,
             'rows' => $parsed,
             'skipped' => array_values($skipped),
-            'previous' => $previous,
-            'other_inputs' => self::otherInputs($period, array_keys($byTool)),
+            'other_inputs' => self::otherInputs($startDate, array_keys($byTool)),
             'tools' => array_values(array_map(fn (int $toolId): array => [
                 'tool_id' => $toolId,
                 'tools_name_yes' => $toolsById[$toolId]->tools_name_yes,
@@ -279,24 +331,49 @@ final class UsageImportService
                 'life_time' => (int) $toolsById[$toolId]->life_time,
                 'life_used_before' => $projection[$toolId]['life_used_before'],
                 'life_used_after' => $projection[$toolId]['life_used_after'],
-                'last_reset_date' => $projection[$toolId]['last_reset_date'],
+                'tracked' => $projection[$toolId]['tracked'],
+                'cycle_start_at' => self::cycleStartAt($projection[$toolId]['cycle_start']),
+                'cycle_start_display' => self::cycleStartDisplay($projection[$toolId]['cycle_start']),
             ], array_keys($byTool))),
             'summary' => [
                 'end_rows' => count($parsed),
                 'valid_rows' => count($valid),
                 'error_rows' => $errorRows,
-                'held_rows' => count(array_filter($valid, fn (array $row): bool => $row['duplicate'] !== null || $row['held_tools'] !== [])),
+                'held_rows' => count(array_filter($valid, fn (array $row): bool => $row['tool_ids'] !== [] && ($row['duplicate'] !== null || $row['held_tools'] !== []))),
                 'skipped_rows' => array_sum(array_column($skipped, 'end_rows')),
-                'outside_period_rows' => $outsidePeriod,
+                'new_rows' => count(array_filter($validRows, fn (array $row): bool => $row['status'] === 'new')),
+                'same_rows' => count(array_filter($validRows, fn (array $row): bool => $row['status'] === 'same')),
+                'changed_rows' => count(array_filter($validRows, fn (array $row): bool => $row['status'] === 'changed')),
+                'before_start_rows' => $beforeStart,
                 'zero_rows' => $zeroRows,
                 'tools' => count($byTool),
+                'inactive_rows' => count(array_filter($validRows, fn (array $row): bool => $row['status'] === 'inactive')),
+                // Tool mesin + part di file yang tidak dicatat sama sekali (life belum aktif).
+                'inactive_tools' => count(array_diff($matchedToolIds, array_keys($byTool))),
             ],
         ];
     }
 
+    /** Awal siklus sebagai "Y-m-d H:i:s" untuk perbandingan di browser (RESET tanpa jam → awal hari). */
+    private static function cycleStartAt(?array $cycle): ?string
+    {
+        return $cycle === null ? null : ($cycle['at'] ?? $cycle['date'].' 00:00:00');
+    }
+
+    private static function cycleStartDisplay(?array $cycle): ?string
+    {
+        if ($cycle === null) {
+            return null;
+        }
+
+        return $cycle['at'] !== null
+            ? CarbonImmutable::parse($cycle['at'])->format('d/m/Y H:i')
+            : CarbonImmutable::parse($cycle['date'])->format('d/m/Y');
+    }
+
     /**
      * @param  list<int>  $includeRows  nomor baris Excel yang ditahan tetapi tetap dimasukkan
-     * @return array{batch_no: string, period: string, inserted: int, tools: int, total_qty: int, replaced: int, replaced_batches: list<string>, skipped_held: int, file_name: string}
+     * @return array{batch_no: string, batch_label: string, start_date: string, inserted: int, updated: int, unchanged: int, tools: int, total_qty: int, skipped_held: int, file_name: string}
      */
     public function apply(string $token, array $includeRows, string $appliedBy): array
     {
@@ -319,7 +396,10 @@ final class UsageImportService
 
             // Cek ulang laporan Ganti Baru terbaru (mungkin ada laporan baru sejak preview dibuat).
             $flaggedAtPreview = array_map(fn (array $row): array => array_keys($row['held_tools']), $cached['rows']);
-            $rows = self::markCounterOverlaps(array_map(fn (array $row): array => [...$row, 'held_tools' => []], $cached['rows']));
+            // Status life bisa berubah sejak preview (mis. ada Ganti Baru baru) → saring ulang tool aktif.
+            $rows = self::markCounterOverlaps(self::onlyActiveTools(
+                array_map(fn (array $row): array => [...$row, 'held_tools' => [], 'tool_ids' => $row['all_tool_ids']], $cached['rows']),
+            ));
 
             foreach ($rows as $i => $row) {
                 if (array_diff(array_keys($row['held_tools']), $flaggedAtPreview[$i]) !== [] && ! isset($include[$row['row']])) {
@@ -330,6 +410,7 @@ final class UsageImportService
             }
 
             $entries = [];
+            $categories = [];
             $skippedHeld = 0;
 
             foreach ($rows as $row) {
@@ -348,9 +429,11 @@ final class UsageImportService
                         continue;
                     }
 
+                    $categories[] = $row['category'] ?? null;
                     $entries[] = [
                         'tool_id' => $toolId,
                         'usage_date' => $row['usage_date'],
+                        'usage_at' => $row['usage_at'],
                         'qty' => $row['qty'],
                         'pic_name' => $row['pic_name'],
                         'notes' => self::notes($row),
@@ -359,15 +442,40 @@ final class UsageImportService
             }
 
             if ($entries === []) {
-                throw ValidationException::withMessages(['usage_import' => 'Tidak ada baris yang dipilih untuk dimasukkan.']);
+                throw ValidationException::withMessages(['usage_import' => array_filter(array_column($rows, 'tool_ids')) === []
+                    ? 'Tidak ada pemakaian yang dicatat: life semua tool di file ini belum aktif (atau barisnya sebelum aktivasi).'
+                    : 'Tidak ada baris yang dipilih untuk dimasukkan.']);
             }
 
-            $result = $this->life->importPeriod($entries, $this->batchNo(), $cached['period'], $appliedBy);
+            $result = DB::transaction(function () use ($entries, $categories, $appliedBy, $cached): array {
+                $result = $this->life->importMachineResult($entries, $this->batchNo(), $appliedBy);
+                $result['batch_label'] = '—';
+
+                if ($result['inserted'] === 0) {
+                    // Semua baris sama persis dengan import sebelumnya → batch kosong, tidak ada perubahan.
+                    $result['batch_no'] = '—';
+
+                    return $result;
+                }
+
+                $category = UsageImportBatch::categoryLabel($categories);
+                $batch = UsageImportBatch::query()->create([
+                    'batch_no' => $result['batch_no'],
+                    'seq' => UsageImportBatch::nextSeq($category),
+                    'category' => $category,
+                    'file_name' => mb_substr((string) $cached['file_name'], 0, 255),
+                    'start_date' => $cached['start_date'],
+                    'created_by' => mb_substr($appliedBy, 0, 100),
+                ]);
+                $result['batch_label'] = $batch->label();
+
+                return $result;
+            });
             Cache::forget(self::CACHE_PREFIX.$token);
 
             return [
                 ...$result,
-                'period' => $cached['period'],
+                'start_date' => $cached['start_date'],
                 'skipped_held' => $skippedHeld,
                 'file_name' => $cached['file_name'],
             ];
@@ -377,8 +485,41 @@ final class UsageImportService
     }
 
     /**
-     * Tahan tool + tanggal ≤ pengecekan counter terakhir (laporan kerusakan Ganti Baru):
-     * pemakaian sampai tanggal itu sudah tercakup angka counter → kemungkinan terhitung dobel.
+     * Saring tool per baris End: hanya tool yang life-nya sudah aktif PADA JAM ITU (setelah aktivasi
+     * pertama lewat form kerusakan / admin). Tool belum aktif & pemakaian sebelum aktivasi tidak dicatat.
+     *
+     * @param  list<array<string, mixed>>  $rows
+     * @return list<array<string, mixed>>
+     */
+    private static function onlyActiveTools(array $rows): array
+    {
+        $toolIds = [];
+
+        foreach ($rows as $row) {
+            array_push($toolIds, ...$row['all_tool_ids']);
+        }
+
+        $starts = ToolLifeService::trackingStarts($toolIds);
+
+        foreach ($rows as &$row) {
+            if ($row['usage_date'] === null) {
+                continue; // baris bermasalah; ditolak lewat problems
+            }
+
+            $row['tool_ids'] = array_values(array_filter(
+                $row['all_tool_ids'],
+                fn (int $toolId): bool => ToolLifeService::countsInCycle($starts[$toolId] ?? null, $row['usage_date'], $row['usage_at']),
+            ));
+            $row['inactive_tools'] = count($row['all_tool_ids']) - count($row['tool_ids']);
+        }
+        unset($row);
+
+        return $rows;
+    }
+
+    /**
+     * Tahan tool + jam ≤ pengecekan counter terakhir (laporan kerusakan Ganti Baru):
+     * pemakaian sampai saat itu sudah tercakup angka counter → kemungkinan terhitung dobel.
      *
      * @param  list<array<string, mixed>>  $rows
      * @return list<array<string, mixed>>
@@ -407,8 +548,8 @@ final class UsageImportService
             foreach ($row['tool_ids'] as $toolId) {
                 $checkpoint = $checkpoints[$toolId] ?? null;
 
-                if ($checkpoint !== null && $row['usage_date'] <= $checkpoint['date']) {
-                    $row['held_tools'][$toolId] = CarbonImmutable::parse($checkpoint['date'])->format('d/m/Y');
+                if ($checkpoint !== null && $row['usage_at'] <= $checkpoint['at']) {
+                    $row['held_tools'][$toolId] = CarbonImmutable::parse($checkpoint['at'])->format('d/m/Y H:i');
                 }
             }
         }
@@ -418,49 +559,22 @@ final class UsageImportService
     }
 
     /**
-     * Import Machine Result aktif untuk periode ini (akan digantikan bila diterapkan).
-     *
-     * @return array{rows: int, total_qty: int, batches: list<string>}|null
-     */
-    private static function previousImport(string $period): ?array
-    {
-        $query = ToolUsageLog::query()->active()
-            ->where('source', UsageSource::MachineResult->value)
-            ->where('import_period', $period);
-
-        $rows = (clone $query)->count();
-
-        if ($rows === 0) {
-            return null;
-        }
-
-        return [
-            'rows' => $rows,
-            'total_qty' => (int) (clone $query)->sum('qty'),
-            'batches' => (clone $query)->distinct()->orderBy('batch_no')->pluck('batch_no')->filter()->values()->all(),
-        ];
-    }
-
-    /**
-     * Input pemakaian lain (manual / template lama) di periode ini untuk tool di file — tidak ikut diganti.
+     * Input pemakaian lain (manual / template lama) sejak mulai tanggal untuk tool di file — tidak ikut diganti.
      *
      * @param  list<int>  $toolIds
      * @return array{rows: int, tools: int, total_qty: int}|null
      */
-    private static function otherInputs(string $period, array $toolIds): ?array
+    private static function otherInputs(string $startDate, array $toolIds): ?array
     {
         if ($toolIds === []) {
             return null;
         }
 
-        $from = CarbonImmutable::createFromFormat('!Y-m', $period)->startOfMonth();
         $query = ToolUsageLog::query()->active()
             ->where('type', UsageType::Usage->value)
             ->where('source', '<>', UsageSource::MachineResult->value)
             ->whereIn('tool_id', $toolIds)
-            // Batas atas eksklusif: kolom date bisa tersimpan sebagai "Y-m-d 00:00:00".
-            ->where('usage_date', '>=', $from->toDateString())
-            ->where('usage_date', '<', $from->addMonth()->toDateString());
+            ->where('usage_date', '>=', $startDate);
 
         $rows = (clone $query)->count();
 

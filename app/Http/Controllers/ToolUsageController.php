@@ -10,10 +10,12 @@ use App\Http\Resources\ToolingResource;
 use App\Http\Resources\ToolUsageLogResource;
 use App\Models\ToolsInventory;
 use App\Models\ToolUsageLog;
+use App\Models\UsageImportBatch;
 use App\Services\ToolLifeService;
 use App\Services\UsageAnomalyService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
@@ -31,20 +33,31 @@ class ToolUsageController extends Controller
         $filters = array_filter($request->validate([
             'tool_id' => ['nullable', 'integer'],
             'batch' => ['nullable', 'string', 'max:40'],
-            'month' => ['nullable', 'date_format:Y-m'],
-            'type' => ['nullable', Rule::enum(UsageType::class)],
+            // Day start – Day end (Day end kosong = sampai hari ini).
+            'from' => ['nullable', 'date_format:Y-m-d'],
+            'to' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:from'],
+            'sort' => ['nullable', Rule::in(['asc', 'desc'])],
+            // Ganti Tool (RESET) tidak tampil di sini → lihat Riwayat Kerusakan / detail tool.
+            'type' => ['nullable', Rule::in([UsageType::Usage->value, UsageType::Adjust->value])],
             'state' => ['nullable', Rule::in(['active', 'cancelled'])],
+        ], [
+            'to.after_or_equal' => 'Day end tidak boleh sebelum Day start.',
         ]), fn ($value): bool => $value !== null && $value !== '');
 
+        // Urutan tanggal: terbaru dulu (default) atau terlama dulu.
+        $direction = ($filters['sort'] ?? 'desc') === 'asc' ? 'asc' : 'desc';
+
         $logs = ToolUsageLog::query()
-            ->with(['tool:id,tools_name_yes,tools_name,machine_name,life_time', 'corrects:id,usage_date,qty'])
+            ->with(['tool:id,tools_name_yes,tools_name,machine_name,life_time', 'corrects:id,usage_date,qty', 'importBatch'])
+            ->where('type', '!=', UsageType::Reset->value)
             ->filter($filters)
-            ->orderByDesc('usage_date')
-            ->orderByDesc('id')
+            ->orderBy('usage_date', $direction)
+            ->orderByRaw('COALESCE(usage_at, usage_date) '.$direction)
+            ->orderBy('id', $direction)
             ->paginate(25)
             ->withQueryString();
 
-        $monthTotal = ToolUsageLog::query()
+        $total = ToolUsageLog::query()
             ->filter([...$filters, 'state' => 'active', 'type' => UsageType::Usage->value])
             ->selectRaw('COUNT(*) AS total_rows, COALESCE(SUM(qty), 0) AS total_qty')
             ->first();
@@ -53,9 +66,15 @@ class ToolUsageController extends Controller
             'tools' => ToolingResource::collection(ToolsInventory::query()->ordered()->get())->resolve(),
             'logs' => ToolUsageLogResource::collection($logs)->response()->getData(true),
             'filters' => (object) $filters,
+            'batches' => UsageImportBatch::query()->orderByDesc('id')->get()
+                ->map(fn (UsageImportBatch $batch): array => [
+                    'value' => $batch->batch_no,
+                    'label' => $batch->label(),
+                    'created_at_display' => $batch->created_at?->format('d/m/Y H:i'),
+                ])->all(),
             'totals' => [
-                'rows' => (int) $monthTotal?->getAttribute('total_rows'),
-                'qty' => (int) $monthTotal?->getAttribute('total_qty'),
+                'rows' => (int) $total?->getAttribute('total_rows'),
+                'qty' => (int) $total?->getAttribute('total_qty'),
             ],
             'changeWindowHours' => ToolUsageLog::PIC_CHANGE_WINDOW_HOURS,
         ]);
@@ -63,6 +82,9 @@ class ToolUsageController extends Controller
 
     public function store(StoreToolUsageRequest $request): RedirectResponse
     {
+        // Pemakaian hanya dicatat untuk tool yang life-nya sudah aktif.
+        ToolLifeService::assertCanRecord((int) $request->validated('tool_id'), $request->validated('usage_date'));
+
         UsageAnomalyService::assertConfirmed(
             (int) $request->validated('tool_id'),
             (int) $request->validated('qty'),
@@ -80,16 +102,43 @@ class ToolUsageController extends Controller
         return back()->with('success', $this->message($log, sprintf('Pemakaian %s pcs tercatat', number_format($log->qty, 0, ',', '.'))));
     }
 
+    /**
+     * Admin: aktifkan life tool (belum dilacak) atau mulai siklus baru secara manual.
+     * Penggantian di lapangan tetap lewat form kerusakan; ini untuk tool baru / setelah opname.
+     */
     public function reset(StoreToolUsageRequest $request, ToolsInventory $tool): RedirectResponse
     {
+        $toolWasTracked = $tool->isLifeTracked();
+        $date = $request->validated('usage_date');
+        $stationIds = array_map('intval', $request->validated('station_ids') ?? []);
+        $stations = $tool->stations()->when($stationIds !== [], fn ($query) => $query->whereIn('id', $stationIds))->get();
+        $wasTracked = $stations->contains(fn ($station): bool => $station->isLifeTracked());
+
         $log = $this->life->reset(
             toolId: $tool->id,
-            usageDate: $request->validated('usage_date'),
+            usageDate: $date,
             picName: $request->validated('pic_name'),
-            notes: $request->validated('notes'),
+            notes: $request->validated('notes') ?? ($wasTracked ? null : 'Aktivasi life manual'),
+            // Hari ini → jam sekarang (baris Machine Result sebelum jam ini milik tool lama).
+            usageAt: $date === now()->toDateString() ? now()->format('Y-m-d H:i:s') : null,
+            stationIds: $stationIds === [] ? null : $stationIds,
         );
 
-        return back()->with('success', $this->message($log, 'Tool diganti, life terpakai di-reset'));
+        $stationLabel = $tool->stations()->count() > 1 ? 'Station '.$stations->pluck('code')->join(', ').': ' : '';
+        $message = $this->message(
+            $log,
+            $stationLabel.($wasTracked ? 'Siklus baru dimulai, life terpakai kembali ke 0' : 'Life mulai dilacak dari 0'),
+        );
+
+        // Tanggal mundur: Machine Result yang sudah diupload untuk tanggal itu belum tercatat ke tool ini.
+        if (! $toolWasTracked && $date < now()->toDateString()) {
+            $message .= sprintf(
+                ' PERHATIAN: aktivasi bertanggal mundur (%s) — pemakaian Machine Result yang sudah diupload sejak tanggal itu belum tercatat untuk tool ini. Upload ulang file Machine Result dengan mulai tanggal %1$s (tidak akan dobel).',
+                Carbon::parse($date)->format('d/m/Y'),
+            );
+        }
+
+        return back()->with('success', $message);
     }
 
     public function cancel(CancelToolUsageRequest $request, ToolUsageLog $usage): RedirectResponse
@@ -107,6 +156,7 @@ class ToolUsageController extends Controller
     public function correct(CorrectToolUsageRequest $request, ToolUsageLog $usage): RedirectResponse
     {
         $this->authorizeChange($request, $usage);
+        ToolLifeService::assertCanRecord($usage->tool_id, $request->validated('usage_date'), 'usage');
 
         UsageAnomalyService::assertConfirmed(
             $usage->tool_id,
@@ -153,8 +203,7 @@ class ToolUsageController extends Controller
 
         $message = match (true) {
             $usage->isCancelled() => 'Input ini sudah dibatalkan / dikoreksi sebelumnya.',
-            $usage->user_id !== $request->user()?->id || $usage->batch_no !== null || ! $usage->isCorrectable()
-                => 'Anda hanya bisa mengubah input Pemakaian yang Anda catat sendiri. Hubungi admin untuk input ini.',
+            $usage->user_id !== $request->user()?->id || $usage->batch_no !== null || ! $usage->isCorrectable() => 'Anda hanya bisa mengubah input Pemakaian yang Anda catat sendiri. Hubungi admin untuk input ini.',
             default => sprintf(
                 'Batas %d jam untuk mengubah input ini sudah lewat (sampai %s). Hubungi admin untuk koreksi.',
                 ToolUsageLog::PIC_CHANGE_WINDOW_HOURS,
@@ -169,6 +218,10 @@ class ToolUsageController extends Controller
     {
         $tool = ToolsInventory::query()->findOrFail($log->tool_id);
         $life = $tool->lifeSummary();
+
+        if (! $life['life_tracked']) {
+            return sprintf('%s — %s. Life belum aktif (pemakaian baru dicatat setelah tool diganti lewat form kerusakan).', $prefix, $tool->tools_name_yes);
+        }
 
         return sprintf(
             '%s — %s. Life terpakai %s%% (sisa %s pcs) · Status Life %s.',

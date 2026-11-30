@@ -86,9 +86,11 @@ export default function UsageForm({ tools, initialToolId = null, onSuccess }) {
     const tool = useMemo(() => tools.find((item) => item.id === Number(data.tool_id)) ?? null, [tools, data.tool_id]);
     const qty = Math.max(0, Number.parseInt(data.qty, 10) || 0);
     const before = tool ? lifeOf(tool) : null;
-    const after = tool ? lifeSummary(tool.life_time, tool.life_used + qty) : null;
+    const after = tool ? lifeSummary(tool.life_time, tool.life_used + qty, tool.life_tracked !== false) : null;
     const clientUnusual = tool && qty > 0 ? unusualReason(qty, tool.life_time) : null;
     const needsConfirm = Boolean(clientUnusual || errors.confirm_unusual);
+    // Pemakaian hanya dicatat untuk tool yang life-nya sudah aktif (setelah Ganti Baru lewat form kerusakan).
+    const inactive = tool !== null && tool.life_tracked === false;
 
     // Angka / tool berubah → konfirmasi lama tidak berlaku lagi.
     const changeQty = (key, value) => {
@@ -123,7 +125,15 @@ export default function UsageForm({ tools, initialToolId = null, onSuccess }) {
                 </Field>
             )}
 
-            {tool && (
+            {inactive && (
+                <p className="flex items-start gap-2 rounded-md bg-amber-50 px-3 py-2 text-sm font-semibold text-amber-900 ring-1 ring-amber-600/20 ring-inset">
+                    <TriangleAlert className="mt-0.5 size-4 shrink-0" />
+                    Life tool ini belum aktif, jadi pemakaiannya belum dicatat. Aktifkan dulu lewat form kerusakan (Ganti
+                    Baru).
+                </p>
+            )}
+
+            {tool && !inactive && (
                 <div className="grid gap-3 rounded-lg border border-slate-200 bg-slate-50 px-4 py-3 sm:grid-cols-[1fr_auto_1fr] sm:items-center">
                     <div>
                         <p className="mb-1 text-[11px] font-semibold text-slate-500 uppercase">Life saat ini</p>
@@ -199,7 +209,7 @@ export default function UsageForm({ tools, initialToolId = null, onSuccess }) {
                 size="lg"
                 className="w-full"
                 loading={processing}
-                disabled={!tool || qty < 1 || (needsConfirm && !data.confirm_unusual)}
+                disabled={!tool || inactive || qty < 1 || (needsConfirm && !data.confirm_unusual)}
             >
                 <Gauge className="size-5" /> Simpan Pemakaian
             </Button>
@@ -210,12 +220,22 @@ export default function UsageForm({ tools, initialToolId = null, onSuccess }) {
 /**
  * Ganti tool baru: life terpakai kembali 0 mulai tanggal ini. Stok tidak berubah.
  */
-export function ResetLifeForm({ tool, onSuccess }) {
+export function ResetLifeForm({ tool, stations = [], station = null, onSuccess }) {
+    const multi = stations.length > 1;
     const { data, setData, post, processing, errors } = useForm({
         usage_date: today(),
         pic_name: readStorage(STORAGE_KEYS.picName),
         notes: '',
+        // Multi-station: station yang dipilih (default: station dari tombolnya, atau semua).
+        station_ids: multi ? (station ? [station.id] : stations.map((item) => item.id)) : [],
     });
+    const picked = multi ? stations.filter((item) => data.station_ids.includes(item.id)) : [];
+    const tracked = multi ? picked.some((item) => item.life_tracked) : tool.life_tracked;
+    const toggle = (id) =>
+        setData(
+            'station_ids',
+            data.station_ids.includes(id) ? data.station_ids.filter((value) => value !== id) : [...data.station_ids, id],
+        );
 
     const submit = (event) => {
         event.preventDefault();
@@ -225,16 +245,53 @@ export function ResetLifeForm({ tool, onSuccess }) {
 
     return (
         <form onSubmit={submit} className="space-y-4">
+            {multi && (
+                <Field label="Station" required error={errors.station_ids ?? errors['station_ids.0']}>
+                    <div className="flex flex-wrap gap-2">
+                        {stations.map((item) => (
+                            <label
+                                key={item.id}
+                                className="flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-sm font-semibold"
+                            >
+                                <input
+                                    type="checkbox"
+                                    checked={data.station_ids.includes(item.id)}
+                                    onChange={() => toggle(item.id)}
+                                    className="size-4"
+                                />
+                                {item.code}
+                                <span className="text-xs font-normal text-slate-500">
+                                    {item.life_tracked ? `${formatInt(item.life_used)} pcs` : 'belum dilacak'}
+                                </span>
+                            </label>
+                        ))}
+                    </div>
+                </Field>
+            )}
+
             <div className="rounded-lg border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700">
-                Life terpakai saat ini <b className="tabular-nums">{formatInt(tool.life_used)}</b> pcs akan kembali ke{' '}
-                <b>0</b> mulai tanggal penggantian. Input pemakaian dengan tanggal sebelum itu dihitung milik tool lama.
+                {tracked ? (
+                    <>
+                        Life terpakai saat ini{multi ? ' (station yang dipilih)' : ''}{' '}
+                        <b className="tabular-nums">
+                            {formatInt(multi ? Math.max(0, ...picked.map((item) => item.life_used)) : tool.life_used)}
+                        </b>{' '}
+                        pcs ditutup dan siklus baru mulai dari <b>0</b>.
+                    </>
+                ) : (
+                    <>
+                        Life tool ini mulai <b>dilacak dari 0</b>. Pakai hanya untuk tool yang benar-benar baru dipasang.
+                    </>
+                )}{' '}
+                Bila tanggalnya hari ini, pemakaian Machine Result sebelum jam ini dihitung milik tool lama.
                 <p className="mt-2 text-xs text-slate-500">
-                    Stok tidak berubah otomatis. Jika tool pengganti diambil dari stok, catat juga lewat Transaksi OUT.
+                    Penggantian di lapangan sebaiknya lewat form kerusakan (stok otomatis terpotong). Di sini stok tidak
+                    berubah.
                 </p>
             </div>
 
             <div className="grid gap-4 sm:grid-cols-2">
-                <Field label="Tanggal penggantian" required error={errors.usage_date}>
+                <Field label={tracked ? 'Tanggal penggantian' : 'Tanggal mulai dilacak'} required error={errors.usage_date}>
                     <Input
                         type="date"
                         max={today()}
@@ -261,8 +318,15 @@ export function ResetLifeForm({ tool, onSuccess }) {
                 />
             </Field>
 
-            <Button type="submit" variant="dark" size="lg" className="w-full" loading={processing}>
-                <RotateCcw className="size-5" /> Simpan Ganti Tool
+            <Button
+                type="submit"
+                variant="dark"
+                size="lg"
+                className="w-full"
+                loading={processing}
+                disabled={multi && data.station_ids.length === 0}
+            >
+                <RotateCcw className="size-5" /> {tracked ? 'Mulai Siklus Baru' : 'Aktifkan Life Time'}
             </Button>
         </form>
     );
@@ -444,7 +508,7 @@ export function CorrectUsageForm({ log, onSuccess }) {
 /**
  * Batalkan seluruh input aktif dari satu batch import Excel (PLT-...).
  */
-export function CancelBatchForm({ batchNo, activeRows, totalQty, onSuccess }) {
+export function CancelBatchForm({ batchNo, batchLabel = null, activeRows, totalQty, onSuccess }) {
     const { data, setData, post, processing, errors } = useForm({
         pic_name: readStorage(STORAGE_KEYS.picName),
         cancel_reason: '',
@@ -463,7 +527,7 @@ export function CancelBatchForm({ batchNo, activeRows, totalQty, onSuccess }) {
         <form onSubmit={submit} className="space-y-4">
             <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900">
                 <p className="font-semibold">
-                    Batch <span className="font-mono">{batchNo}</span> · {formatInt(activeRows)} input aktif ·{' '}
+                    {batchLabel ?? 'Batch'} <span className="font-mono text-xs">({batchNo})</span> · {formatInt(activeRows)} input aktif ·{' '}
                     <span className="tabular-nums">{formatInt(totalQty)} pcs</span>
                 </p>
                 <p className="text-xs">

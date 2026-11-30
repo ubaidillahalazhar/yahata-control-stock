@@ -24,7 +24,7 @@ class UsageCorrectionTest extends TestCase
         parent::setUp();
 
         $this->travelTo('2026-11-26 08:00:00');
-        $this->tool = ToolsInventory::factory()->create(['life_time' => 100_000]);
+        $this->tool = $this->activateLife(ToolsInventory::factory()->create(['life_time' => 100_000]));
     }
 
     private function input(int $qty, string $date = '2026-11-26', array $extra = []): \Illuminate\Testing\TestResponse
@@ -71,7 +71,7 @@ class UsageCorrectionTest extends TestCase
         $this->assertSame('2026-11-25', $new->usage_date->toDateString());
         $this->assertStringContainsString('Koreksi dari 26/11/2026 · 600 pcs', $new->notes);
         $this->assertSame(500, $this->tool->fresh()->life_used);
-        $this->assertSame(2, ToolUsageLog::query()->count(), 'Baris lama tidak dihapus');
+        $this->assertSame(2, ToolUsageLog::query()->where('type', 'USAGE')->count(), 'Baris lama tidak dihapus');
     }
 
     #[Test]
@@ -103,7 +103,7 @@ class UsageCorrectionTest extends TestCase
     {
         // > 10% life time (100.000 → batas 10.000)
         $this->input(12_000)->assertSessionHasErrors('confirm_unusual');
-        $this->assertSame(0, ToolUsageLog::query()->count());
+        $this->assertSame(0, ToolUsageLog::query()->where('type', 'USAGE')->count());
 
         $this->input(12_000, extra: ['confirm_unusual' => true])->assertSessionHasNoErrors();
         $this->assertSame(12_000, $this->tool->fresh()->life_used);

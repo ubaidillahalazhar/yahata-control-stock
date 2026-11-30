@@ -20,14 +20,22 @@ class ToolUsageLogResource extends JsonResource
             'source' => $this->source?->value,
             'source_label' => $this->source?->label(),
             'damage_report_id' => $this->damage_report_id,
+            // Station yang diganti (RESET tool multi-station).
+            'station_code' => $this->station_id !== null && $this->relationLoaded('station') ? $this->station?->code : null,
             'usage_date' => $this->usage_date?->toDateString(),
             'usage_date_display' => $this->usage_date?->format('d/m/Y'),
+            // Jam baris End Machine Result (null untuk input aplikasi).
+            'usage_time_display' => $this->usage_at?->format('H:i'),
             'qty' => $this->qty,
             'life_used_before' => $this->life_used_before,
             'life_used_after' => $this->life_used_after,
             'pic_name' => $this->pic_name,
             'notes' => $this->notes,
             'batch_no' => $this->batch_no,
+            // Nama batch yang mudah dibaca ("Batch 1 Collar"); fallback ke batch_no.
+            'batch_label' => $this->batch_no === null ? null : ($this->relationLoaded('importBatch') && $this->importBatch
+                ? $this->importBatch->label()
+                : $this->batch_no),
             'is_cancelled' => $this->isCancelled(),
             'cancelled_at_display' => $this->cancelled_at?->format('d/m/Y H:i'),
             'cancelled_by' => $this->cancelled_by,

@@ -1,6 +1,6 @@
 import { cn } from '@/Components/ui';
 import { formatInt, formatNumber } from '@/lib/format';
-import { LIFE_TONES } from '@/lib/life';
+import { toneOf } from '@/lib/life';
 
 export function formatPercent(value) {
     return `${formatNumber(value, { min: 0, max: 1 })}%`;
@@ -12,7 +12,11 @@ export function formatPercent(value) {
  * @param {{ life: { used: number, remaining: number, over: number, percent: number, level: string }, lifeTime: number, size?: 'sm' | 'lg' }} props
  */
 export default function LifeBar({ life, lifeTime, size = 'sm', className }) {
-    const tone = LIFE_TONES[life.level] ?? LIFE_TONES.green;
+    if (life.tracked === false) {
+        return <UntrackedLife size={size} className={className} />;
+    }
+
+    const tone = toneOf(life.level);
     const width = Math.min(100, Math.max(0, life.percent));
     const large = size === 'lg';
 
@@ -50,8 +54,23 @@ export default function LifeBar({ life, lifeTime, size = 'sm', className }) {
     );
 }
 
+/** Tool belum dilacak: tanpa persen — life baru dihitung setelah tool diganti lewat form. */
+function UntrackedLife({ size, className }) {
+    const large = size === 'lg';
+
+    return (
+        <div className={cn(large ? 'space-y-2' : 'min-w-[190px] space-y-1', className)}>
+            <div className={cn('rounded-full bg-[repeating-linear-gradient(45deg,#e2e8f0_0,#e2e8f0_6px,#f1f5f9_6px,#f1f5f9_12px)]', large ? 'h-4' : 'h-2')} />
+            <p className={cn('leading-tight text-slate-500', large ? 'text-sm' : 'text-[11px] whitespace-nowrap')}>
+                <b className="text-slate-600">Belum dilacak</b>
+                <span className="block">aktif setelah tool diganti lewat form</span>
+            </p>
+        </div>
+    );
+}
+
 export function LifeLevelDot({ level, className }) {
-    const tone = LIFE_TONES[level] ?? LIFE_TONES.green;
+    const tone = toneOf(level);
 
     return <span className={cn('inline-block size-2.5 rounded-full', tone.dot, className)} aria-hidden="true" />;
 }

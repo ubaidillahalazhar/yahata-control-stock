@@ -33,6 +33,12 @@ class StoreToolUsageRequest extends FormRequest
             'pic_name' => ['required', 'string', 'max:100'],
             'notes' => ['nullable', 'string', 'max:1000'],
             'confirm_unusual' => ['nullable', 'boolean'],
+            // Aktivasi / siklus baru manual: station yang dipilih (kosong = semua station).
+            'station_ids' => $isReset ? ['nullable', 'array'] : ['prohibited'],
+            'station_ids.*' => $isReset ? [
+                'integer', 'distinct',
+                Rule::exists('tool_stations', 'id')->where('tool_id', (int) $this->route('tool')?->id),
+            ] : [],
         ];
     }
 

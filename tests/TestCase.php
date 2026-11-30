@@ -3,7 +3,9 @@
 namespace Tests;
 
 use App\Enums\UserStatus;
+use App\Models\ToolsInventory;
 use App\Models\User;
+use App\Services\ToolLifeService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
 
@@ -30,6 +32,17 @@ abstract class TestCase extends BaseTestCase
             'status' => UserStatus::Active,
             'password' => 'password',
         ]);
+    }
+
+    /**
+     * Aktifkan pelacakan life tool (seolah sudah pernah diganti lewat form pada waktu ini).
+     * Tool baru dari factory "belum dilacak" → life tidak dihitung sebelum diaktifkan.
+     */
+    protected function activateLife(ToolsInventory $tool, string $at = '2026-01-01 00:00:00'): ToolsInventory
+    {
+        app(ToolLifeService::class)->reset($tool->id, substr($at, 0, 10), 'Setup test', 'Aktivasi test', usageAt: $at);
+
+        return $tool->refresh();
     }
 
     /** Akun PIC aktif (login username + PIN 6 digit). */

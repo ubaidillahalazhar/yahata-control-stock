@@ -11,6 +11,21 @@ import {
 import { cn } from '@/Components/ui';
 
 export default function StatusBadge({ status, size = 'sm' }) {
+    if (status === 'UNTRACKED') {
+        return (
+            <span
+                className={cn(
+                    'inline-flex items-center gap-1 rounded-full font-bold tracking-wide whitespace-nowrap ring-1 ring-inset',
+                    size === 'lg' ? 'px-3 py-1 text-sm' : 'px-2 py-0.5 text-[11px]',
+                    'bg-slate-100 text-slate-500 ring-slate-300',
+                )}
+                title="Life belum dilacak — aktif setelah tool diganti lewat form"
+            >
+                BELUM DILACAK
+            </span>
+        );
+    }
+
     const isOrder = status === 'ORDER';
     const Icon = isOrder ? TriangleAlert : ShieldCheck;
 

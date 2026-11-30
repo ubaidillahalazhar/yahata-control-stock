@@ -52,7 +52,7 @@ class ToolLifeTest extends TestCase
     #[Test]
     public function random_day_inputs_accumulate_into_life_used(): void
     {
-        $tool = ToolsInventory::factory()->create(['life_time' => 1_000_000]);
+        $tool = $this->activateLife(ToolsInventory::factory()->create(['life_time' => 1_000_000]));
 
         $this->useLife($tool, 600_000, now()->subDays(10)->toDateString())->assertSessionHasNoErrors();
         $this->useLife($tool, 100_000, now()->toDateString())->assertSessionHasNoErrors();
@@ -61,7 +61,7 @@ class ToolLifeTest extends TestCase
         $this->assertSame(700_000, $tool->life_used);
         $this->assertSame('yellow', $tool->lifeSummary()['life_level']);
         $this->assertSame(300_000, $tool->lifeSummary()['life_remaining']);
-        $this->assertDatabaseCount('tool_usage_logs', 2);
+        $this->assertSame(2, ToolUsageLog::query()->where('type', 'USAGE')->count());
     }
 
     #[Test]
@@ -77,7 +77,7 @@ class ToolLifeTest extends TestCase
     #[Test]
     public function cancelling_an_input_restores_life_used_and_keeps_the_row(): void
     {
-        $tool = ToolsInventory::factory()->create(['life_time' => 1_000_000]);
+        $tool = $this->activateLife(ToolsInventory::factory()->create(['life_time' => 1_000_000]));
         $this->useLife($tool, 300_000, now()->toDateString());
         $this->useLife($tool, 600_000, now()->toDateString());
         $this->assertSame('red', $tool->fresh()->lifeSummary()['life_level']);
@@ -90,7 +90,7 @@ class ToolLifeTest extends TestCase
         $this->assertSame(300_000, $tool->fresh()->life_used);
         $this->assertNotNull($log->fresh()->cancelled_at);
         $this->assertSame('Sari', $log->fresh()->cancelled_by);
-        $this->assertDatabaseCount('tool_usage_logs', 2);
+        $this->assertSame(2, ToolUsageLog::query()->where('type', 'USAGE')->count());
 
         $this->post("/tool-usages/{$log->id}/cancel", ['pic_name' => 'Sari'])->assertSessionHasErrors('usage');
     }
@@ -98,7 +98,7 @@ class ToolLifeTest extends TestCase
     #[Test]
     public function reset_starts_a_new_tool_and_older_backdated_usage_does_not_count(): void
     {
-        $tool = ToolsInventory::factory()->create(['life_time' => 1_000_000, 'current_stock' => 4]);
+        $tool = $this->activateLife(ToolsInventory::factory()->create(['life_time' => 1_000_000, 'current_stock' => 4]));
         $this->useLife($tool, 900_000, now()->subDays(5)->toDateString());
 
         $this->post("/tools/{$tool->id}/life-reset", ['usage_date' => now()->subDays(2)->toDateString(), 'pic_name' => 'Budi'])
@@ -117,7 +117,7 @@ class ToolLifeTest extends TestCase
         $this->assertSame(120_000, $tool->fresh()->life_used);
 
         // Reset dibatalkan → pemakaian tool lama kembali dihitung.
-        $reset = ToolUsageLog::query()->where('type', 'RESET')->firstOrFail();
+        $reset = ToolUsageLog::query()->where('type', 'RESET')->latest('id')->firstOrFail();
         $this->post("/tool-usages/{$reset->id}/cancel", ['pic_name' => 'Budi']);
         $this->assertSame(1_070_000, $tool->fresh()->life_used);
     }
@@ -125,7 +125,7 @@ class ToolLifeTest extends TestCase
     #[Test]
     public function pages_render_with_life_data(): void
     {
-        $tool = ToolsInventory::factory()->create(['life_time' => 1_000_000]);
+        $tool = $this->activateLife(ToolsInventory::factory()->create(['life_time' => 1_000_000]));
         $this->useLife($tool, 820_000, now()->toDateString());
 
         $this->get('/')->assertOk()->assertInertia(fn ($page) => $page
@@ -136,9 +136,9 @@ class ToolLifeTest extends TestCase
 
         $this->get("/tools/{$tool->id}")->assertOk()->assertInertia(fn ($page) => $page
             ->component('Tools/Show')
-            ->has('usageLogs', 1));
+            ->has('usageLogs', 2)); // aktivasi + pemakaian
 
-        $this->get('/tool-usages?month='.now()->format('Y-m'))->assertOk()->assertInertia(fn ($page) => $page
+        $this->get('/tool-usages?from='.now()->startOfMonth()->toDateString())->assertOk()->assertInertia(fn ($page) => $page
             ->component('ToolUsages/Index')
             ->where('totals.qty', 820_000)
             ->has('logs.data', 1));
@@ -154,6 +154,7 @@ class ToolLifeTest extends TestCase
             'forecasts' => [400_000, 420_000, 0, 0, 0],
             'forecast_months' => ['2026-11-01', '2026-12-01', '2027-01-01', null, null],
         ]);
+        $this->activateLife($tool);
 
         $this->useLife($tool, 100_000, '2026-10-31');           // bulan lalu
         $this->useLife($tool, 180_000, '2026-11-01');
@@ -195,6 +196,7 @@ class ToolLifeTest extends TestCase
             'forecasts' => [400_000, 420_000, 0, 0, 0],
             'forecast_months' => ['2026-10-01', '2026-11-01', '2026-12-01', '2027-01-01', '2027-02-01'],
         ]);
+        $this->activateLife($tool);
         $other = ToolsInventory::factory()->create(['forecast_months' => $tool->forecast_months]);
 
         $this->useLife($tool, 375_000, '2026-10-15');

@@ -3,6 +3,7 @@
 namespace App\Http\Resources;
 
 use App\Models\ToolsInventory;
+use App\Models\ToolStation;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -57,12 +58,26 @@ class ToolingResource extends JsonResource
             'koreksi_stand_by' => $calc['koreksi_stand_by'],                 // AM
 
             // === Life time (input pemakaian harian, bukan kolom Excel) ===
+            'life_tracked' => $life['life_tracked'],                        // false = "Belum dilacak"
+            'life_started_at' => $tool->life_started_at?->format('Y-m-d H:i:s'),
+            'life_started_display' => $tool->life_started_at?->format('d/m/Y H:i'),
             'life_used' => $life['life_used'],
             'life_remaining' => $life['life_remaining'],
             'life_over' => $life['life_over'],
             'life_usage_percent' => $life['life_usage_percent'],
-            'life_level' => $life['life_level'],                             // green | yellow | red
-            'life_status' => $life['life_status'],                           // SECURE | ORDER (≥ 80%)
+            'life_level' => $life['life_level'],                             // green | yellow | red | none
+            'life_status' => $life['life_status'],                           // SECURE | ORDER (≥ 80%) | UNTRACKED
+
+            // === Station (multi-station: life per station; nilai di atas = station terburuk) ===
+            'stations' => $tool->relationLoaded('stations')
+                ? $tool->stations->map(fn (ToolStation $station): array => [
+                    'id' => $station->id,
+                    'code' => $station->code,
+                    ...$station->lifeSummary((int) $tool->life_time),
+                    'life_started_display' => $station->life_started_at?->format('d/m/Y H:i'),
+                ])->all()
+                : null,
+            'life_station' => $this->worstStation($tool),
 
             // === Turunan untuk UI (bukan kolom Excel) ===
             'is_empty' => $currentStock <= 0,
@@ -71,5 +86,18 @@ class ToolingResource extends JsonResource
 
             'updated_at' => $tool->updated_at?->toIso8601String(),
         ];
+    }
+
+    /** Kode station terburuk (life terbesar yang dilacak) — hanya untuk tool multi-station. */
+    private function worstStation(ToolsInventory $tool): ?string
+    {
+        if (! $tool->relationLoaded('stations') || $tool->stations->count() < 2) {
+            return null;
+        }
+
+        return $tool->stations
+            ->filter(fn (ToolStation $station): bool => $station->isLifeTracked())
+            ->sortByDesc('life_used')
+            ->first()?->code;
     }
 }

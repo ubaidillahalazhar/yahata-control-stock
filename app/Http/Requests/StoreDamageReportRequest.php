@@ -5,6 +5,7 @@ namespace App\Http\Requests;
 use App\Enums\DamageAction;
 use App\Enums\DamageReason;
 use App\Http\Requests\Concerns\IndonesianMessages;
+use App\Models\ToolStation;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -44,9 +45,21 @@ class StoreDamageReportRequest extends FormRequest
             // "Count belum dibawa" hanya untuk ganti baru; angka diisi belakangan dari riwayat laporan.
             'count_pending' => ['boolean', Rule::prohibitedIf(fn (): bool => $this->boolean('count_pending')
                 && $this->input('action') !== DamageAction::ReplaceNew->value)],
+            // Multi-station: Ganti Baru wajib memilih station yang diganti (tool 1 station: otomatis).
+            'station_ids' => [
+                Rule::excludeIf(fn (): bool => $this->input('action') !== DamageAction::ReplaceNew->value),
+                Rule::requiredIf(fn (): bool => $this->stationCount() > 1),
+                'nullable', 'array',
+            ],
+            'station_ids.*' => [
+                'integer', 'distinct',
+                Rule::exists('tool_stations', 'id')->where('tool_id', $this->integer('tool_id')),
+            ],
+            // Station yang diganti belum dilacak: count tool lama boleh kosong (laporan ini hanya mengaktifkan life).
             'actual_shot_count' => [
                 Rule::excludeIf(fn (): bool => $this->boolean('count_pending')),
-                'required', 'integer', 'min:0', 'max:'.self::MAX_SHOT_COUNT,
+                Rule::requiredIf(fn (): bool => $this->toolIsTracked()),
+                'nullable', 'integer', 'min:0', 'max:'.self::MAX_SHOT_COUNT,
             ],
             'damage_reason' => ['required', Rule::enum(DamageReason::class)],
             'action' => ['required', Rule::enum(DamageAction::class)],
@@ -59,11 +72,30 @@ class StoreDamageReportRequest extends FormRequest
         ];
     }
 
+    /** Minimal satu station yang diganti (atau semua station bila tidak dipilih) sudah dilacak. */
+    private function toolIsTracked(): bool
+    {
+        $stationIds = array_filter(array_map('intval', (array) $this->input('station_ids', [])));
+
+        return ToolStation::query()
+            ->where('tool_id', $this->integer('tool_id'))
+            ->when($stationIds !== [], fn ($query) => $query->whereIn('id', $stationIds))
+            ->whereNotNull('life_started_at')
+            ->exists();
+    }
+
+    private function stationCount(): int
+    {
+        return ToolStation::query()->where('tool_id', $this->integer('tool_id'))->count();
+    }
+
     public function messages(): array
     {
         return [
             ...$this->indonesianMessages(),
             'count_pending.prohibited' => '"Count belum dibawa" hanya bisa dipilih untuk tindakan Ganti Baru.',
+            'station_ids.required' => 'Pilih station mana yang diganti.',
+            'station_ids.*.exists' => 'Station tidak ditemukan pada tool ini.',
             'notes.required_if' => 'Catatan wajib diisi jika alasan kerusakan adalah Others.',
         ];
     }
@@ -72,6 +104,7 @@ class StoreDamageReportRequest extends FormRequest
     {
         return [
             'tool_id' => 'Item tooling',
+            'station_ids' => 'Station yang diganti',
             'operator_name' => 'Nama operator',
             'shift' => 'Shift',
             'qty_replaced' => 'Qty diganti',

@@ -13,9 +13,17 @@ import { formatInt } from '@/lib/format';
 import { LIFE_TONES } from '@/lib/life';
 import { cleanParams } from '@/lib/urls';
 
-const EMPTY_FILTERS = { tool_id: '', batch: '', month: '', type: '', state: '' };
+const EMPTY_FILTERS = { tool_id: '', batch: '', from: '', to: '', type: '', state: '', sort: '' };
 
-export default function Index({ tools, logs, filters, totals, changeWindowHours = 24 }) {
+/** Tanggal hari ini (zona waktu lokal) format Y-m-d. */
+function todayIso() {
+    const now = new Date();
+    const pad = (value) => String(value).padStart(2, '0');
+
+    return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+}
+
+export default function Index({ tools, logs, filters, totals, batches = [], changeWindowHours = 24 }) {
     const isAdmin = Boolean(usePage().props.auth?.user?.is_admin);
     const [form, setForm] = useState({ ...EMPTY_FILTERS, ...filters });
     const [cancelling, setCancelling] = useState(null);
@@ -27,13 +35,19 @@ export default function Index({ tools, logs, filters, totals, changeWindowHours 
     const [batchCancelOpen, setBatchCancelOpen] = useState(false);
     const closeBatchCancel = useCallback(() => setBatchCancelOpen(false), []);
     const activeBatch = filters.batch ?? '';
+    const activeBatchLabel = batches.find((batch) => batch.value === activeBatch)?.label ?? activeBatch;
+    const today = todayIso();
+    const sort = form.sort === 'asc' ? 'asc' : 'desc';
+    const { errors = {} } = usePage().props;
 
     const apply = (next) => {
         setForm(next);
         router.get('/tool-usages', cleanParams(next), { preserveState: true, preserveScroll: true, replace: true });
     };
     const change = (key) => (value) => apply({ ...form, [key]: value });
-    const hasFilter = Object.values(form).some((value) => value !== '' && value !== null);
+    // Urutan bukan filter: tidak ikut menentukan "tidak ada data yang cocok" / tombol Reset.
+    const hasFilter = Object.entries(form).some(([key, value]) => key !== 'sort' && value !== '' && value !== null);
+    const toggleSort = () => apply({ ...form, sort: sort === 'desc' ? 'asc' : '' });
 
     const content = (
         <>
@@ -53,32 +67,44 @@ export default function Index({ tools, logs, filters, totals, changeWindowHours 
                     }
                 />
 
-                <div className="grid gap-3 border-b border-slate-200 p-4 md:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_200px_160px_150px_150px_auto] lg:items-end">
+                <div className="grid gap-3 border-b border-slate-200 p-4 md:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_200px_150px_150px_140px_130px_auto] lg:items-end">
                     <Field label="Tool">
                         <ToolCombobox tools={tools} value={form.tool_id} onChange={change('tool_id')} />
                     </Field>
                     <Field label="Batch Excel">
+                        <Select value={form.batch} onChange={(event) => change('batch')(event.target.value)}>
+                            <option value="">Semua batch</option>
+                            {batches.map((batch) => (
+                                <option key={batch.value} value={batch.value}>
+                                    {batch.label} · {batch.created_at_display}
+                                </option>
+                            ))}
+                            {form.batch && !batches.some((batch) => batch.value === form.batch) && (
+                                <option value={form.batch}>{form.batch}</option>
+                            )}
+                        </Select>
+                    </Field>
+                    <Field label="Day start">
                         <Input
-                            value={form.batch}
-                            onChange={(event) => setForm({ ...form, batch: event.target.value })}
-                            onBlur={(event) => event.target.value !== (filters.batch ?? '') && apply({ ...form, batch: event.target.value.trim() })}
-                            onKeyDown={(event) => event.key === 'Enter' && apply({ ...form, batch: event.currentTarget.value.trim() })}
-                            placeholder="PLT-…"
-                            className="font-mono"
+                            type="date"
+                            value={form.from}
+                            max={form.to || today}
+                            onChange={(event) => change('from')(event.target.value)}
                         />
                     </Field>
-                    <Field label="Bulan">
+                    <Field label="Day end" error={errors.to}>
                         <Input
-                            type="month"
-                            value={form.month}
-                            onChange={(event) => change('month')(event.target.value)}
+                            type="date"
+                            value={form.to || today}
+                            min={form.from || undefined}
+                            onChange={(event) => change('to')(event.target.value === today ? '' : event.target.value)}
+                            title="Kosong = sampai hari ini"
                         />
                     </Field>
                     <Field label="Jenis">
                         <Select value={form.type} onChange={(event) => change('type')(event.target.value)}>
                             <option value="">Semua</option>
                             <option value="USAGE">Pemakaian</option>
-                            <option value="RESET">Ganti Tool</option>
                             <option value="ADJUST">Koreksi Count</option>
                         </Select>
                     </Field>
@@ -89,7 +115,7 @@ export default function Index({ tools, logs, filters, totals, changeWindowHours 
                             <option value="cancelled">Dibatalkan</option>
                         </Select>
                     </Field>
-                    <Button variant="ghost" onClick={() => apply(EMPTY_FILTERS)} disabled={!hasFilter}>
+                    <Button variant="ghost" onClick={() => apply({ ...EMPTY_FILTERS, sort: form.sort })} disabled={!hasFilter}>
                         <X className="size-4" /> Reset
                     </Button>
                 </div>
@@ -98,7 +124,9 @@ export default function Index({ tools, logs, filters, totals, changeWindowHours 
                     <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-sky-50 px-4 py-2 text-sm text-sky-900">
                         <span className="flex items-center gap-2">
                             <FileSpreadsheet className="size-4" />
-                            Import Excel <b className="font-mono">{activeBatch}</b> · {formatInt(totals.rows)} input aktif ·{' '}
+                            Import Excel <b>{activeBatchLabel}</b>
+                            <span className="font-mono text-xs text-sky-700">({activeBatch})</span> · {formatInt(totals.rows)} input
+                            aktif ·{' '}
                             {formatInt(totals.qty)} pcs
                         </span>
                         {isAdmin && totals.rows > 0 && (
@@ -117,7 +145,14 @@ export default function Index({ tools, logs, filters, totals, changeWindowHours 
                     />
                 ) : (
                     <div className="overflow-x-auto">
-                        <UsageLogTable logs={logs.data} showTool onCancel={setCancelling} onCorrect={setCorrecting} />
+                        <UsageLogTable
+                            logs={logs.data}
+                            showTool
+                            onCancel={setCancelling}
+                            onCorrect={setCorrecting}
+                            sort={sort}
+                            onToggleSort={toggleSort}
+                        />
                     </div>
                 )}
                 <Pagination meta={logs.meta} links={logs.links} />
@@ -134,10 +169,11 @@ export default function Index({ tools, logs, filters, totals, changeWindowHours 
                 )}
             </Modal>
 
-            <Modal open={batchCancelOpen} onClose={closeBatchCancel} title="Batalkan Batch Import" subtitle={activeBatch}>
+            <Modal open={batchCancelOpen} onClose={closeBatchCancel} title="Batalkan Batch Import" subtitle={activeBatchLabel}>
                 {batchCancelOpen && activeBatch && (
                     <CancelBatchForm
                         batchNo={activeBatch}
+                        batchLabel={activeBatchLabel}
                         activeRows={totals.rows}
                         totalQty={totals.qty}
                         onSuccess={closeBatchCancel}
@@ -169,7 +205,7 @@ export default function Index({ tools, logs, filters, totals, changeWindowHours 
         return (
             <AppLayout
                 title="Pemakaian Life Time (Day)"
-                subtitle="Riwayat lengkap seluruh input pemakaian & ganti tool · salah jumlah / tanggal → Koreksi"
+                subtitle="Riwayat seluruh input pemakaian · salah jumlah / tanggal → Koreksi · ganti tool ada di Riwayat Kerusakan"
                 actions={
                     <Button size="sm" onClick={() => setInputOpen(true)}>
                         <Gauge className="size-4" /> Input Pemakaian

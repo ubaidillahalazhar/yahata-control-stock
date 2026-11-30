@@ -21,10 +21,10 @@ use Illuminate\Support\Carbon;
  * @property string $operator_name
  * @property int $shift
  * @property int $qty_replaced
- * @property int|null $actual_shot_count  angka counter mesin; null = count belum dibawa
- * @property int|null $system_shot_count  snapshot life_used sistem saat laporan dibuat
+ * @property int|null $actual_shot_count angka counter mesin; null = count belum dibawa
+ * @property int|null $system_shot_count snapshot life_used sistem saat laporan dibuat
  * @property int|null $life_time_snapshot
- * @property int|null $shot_variance  actual - system (negatif = Excel kelebihan input)
+ * @property int|null $shot_variance actual - system (negatif = Excel kelebihan input)
  * @property bool $count_pending
  * @property Carbon|null $count_filled_at
  * @property Carbon|null $overdue_notified_at
@@ -76,6 +76,7 @@ class DamageReport extends Model
             'life_time_snapshot' => 'integer',
             'shot_variance' => 'integer',
             'count_pending' => 'boolean',
+            'station_codes' => 'array',
             'count_filled_at' => 'datetime',
             'overdue_notified_at' => 'datetime',
             'needs_review' => 'boolean',

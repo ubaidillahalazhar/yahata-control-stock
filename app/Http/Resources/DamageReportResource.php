@@ -24,6 +24,7 @@ class DamageReportResource extends JsonResource
             'life_time_snapshot' => $this->life_time_snapshot,
             'shot_variance' => $this->shot_variance,
             'count_pending' => $this->count_pending,
+            'station_codes' => $this->station_codes ?? [],
             'count_overdue' => $this->isCountOverdue(),
             'count_filled_at_display' => $this->count_filled_at?->format('d/m/Y H:i'),
             'needs_review' => $this->needs_review,

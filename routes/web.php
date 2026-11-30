@@ -12,6 +12,7 @@ use App\Http\Controllers\QrLabelController;
 use App\Http\Controllers\StockOpnameController;
 use App\Http\Controllers\StockTransactionController;
 use App\Http\Controllers\ToolController;
+use App\Http\Controllers\ToolStationController;
 use App\Http\Controllers\ToolUsageController;
 use App\Http\Controllers\UsageImportController;
 use Illuminate\Support\Facades\Route;
@@ -79,6 +80,17 @@ Route::middleware(['auth', 'account.usable'])->group(function () {
         Route::post('/tools/{tool}/life-reset', [ToolUsageController::class, 'reset'])
             ->whereNumber('tool')
             ->name('tools.life-reset');
+
+        // Station per baris master (multi-station) — khusus Admin
+        Route::post('/tools/{tool}/stations', [ToolStationController::class, 'store'])
+            ->whereNumber('tool')
+            ->name('tools.stations.store');
+        Route::patch('/stations/{station}', [ToolStationController::class, 'update'])
+            ->whereNumber('station')
+            ->name('stations.update');
+        Route::delete('/stations/{station}', [ToolStationController::class, 'destroy'])
+            ->whereNumber('station')
+            ->name('stations.destroy');
 
         // Module 2 — Quick Stock Transaction (IN / OUT)
         Route::get('/transactions/create', [StockTransactionController::class, 'create'])->name('transactions.create');

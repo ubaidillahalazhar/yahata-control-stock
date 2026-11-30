@@ -43,15 +43,16 @@ class ToolUsageLog extends Model
 
     protected $fillable = [
         'tool_id',
+        'station_id',
         'type',
         'usage_date',
+        'usage_at',
         'qty',
         'life_used_before',
         'life_used_after',
         'pic_name',
         'notes',
         'batch_no',
-        'import_period',
         'source',
         'damage_report_id',
         'user_id',
@@ -68,6 +69,7 @@ class ToolUsageLog extends Model
             'type' => UsageType::class,
             'source' => UsageSource::class,
             'usage_date' => 'date',
+            'usage_at' => 'datetime',
             'qty' => 'integer',
             'life_used_before' => 'integer',
             'life_used_after' => 'integer',
@@ -92,6 +94,18 @@ class ToolUsageLog extends Model
     }
 
     /** Baris lama yang dikoreksi oleh baris ini. */
+    /** Station yang diganti / diaktifkan (hanya RESET; USAGE berlaku untuk semua station aktif). */
+    public function station(): BelongsTo
+    {
+        return $this->belongsTo(ToolStation::class, 'station_id');
+    }
+
+    /** Batch import Machine Result (nama "Batch 1 Collar"). */
+    public function importBatch(): BelongsTo
+    {
+        return $this->belongsTo(UsageImportBatch::class, 'batch_no', 'batch_no');
+    }
+
     public function corrects(): BelongsTo
     {
         return $this->belongsTo(self::class, 'corrects_id');
@@ -158,12 +172,9 @@ class ToolUsageLog extends Model
             ->when($filters['tool_id'] ?? null, fn (Builder $q, $toolId) => $q->where('tool_id', (int) $toolId))
             ->when($filters['batch'] ?? null, fn (Builder $q, string $batch) => $q->where('batch_no', $batch))
             ->when($filters['type'] ?? null, fn (Builder $q, string $type) => $q->where('type', $type))
-            ->when($filters['month'] ?? null, function (Builder $q, string $month): void {
-                $start = Carbon::createFromFormat('Y-m-d', $month.'-01')->startOfDay();
-
-                $q->whereDate('usage_date', '>=', $start->toDateString())
-                    ->whereDate('usage_date', '<=', $start->copy()->endOfMonth()->toDateString());
-            })
+            // Day start / Day end (tanggal pemakaian, inklusif).
+            ->when($filters['from'] ?? null, fn (Builder $q, string $from) => $q->whereDate('usage_date', '>=', $from))
+            ->when($filters['to'] ?? null, fn (Builder $q, string $to) => $q->whereDate('usage_date', '<=', $to))
             ->when(($filters['state'] ?? null) === 'active', fn (Builder $q) => $q->whereNull('cancelled_at'))
             ->when(($filters['state'] ?? null) === 'cancelled', fn (Builder $q) => $q->whereNotNull('cancelled_at'));
     }
