@@ -1,6 +1,6 @@
 import { Link, router } from '@inertiajs/react';
-import { Download, Filter, History, X } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { Download, History, X } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 import Pagination from '@/Components/Pagination';
 import { TransactionTypeBadge } from '@/Components/StatusBadge';
 import { Button, Card, EmptyState, Field, Input, Select, cn } from '@/Components/ui';
@@ -20,15 +20,40 @@ const TYPE_TONES = {
 export default function Index({ transactions, summary, filters, types }) {
     const [form, setForm] = useState({ ...EMPTY_FILTERS, ...filters });
     const activeType = filters?.type ?? '';
+    const debounceRef = useRef(null);
 
     useEffect(() => {
         setForm({ ...EMPTY_FILTERS, ...filters });
     }, [filters]);
 
-    const set = (key) => (event) => setForm((prev) => ({ ...prev, [key]: event.target.value }));
+    useEffect(() => {
+        return () => {
+            if (debounceRef.current) clearTimeout(debounceRef.current);
+        };
+    }, []);
 
     const apply = (next = form) => {
+        if (debounceRef.current) clearTimeout(debounceRef.current);
         router.get('/audit-log', cleanParams(next), { preserveState: true, preserveScroll: true, replace: true });
+    };
+
+    const scheduleApply = (next) => {
+        if (debounceRef.current) clearTimeout(debounceRef.current);
+        debounceRef.current = setTimeout(() => {
+            apply(next);
+        }, 400);
+    };
+
+    const setAndApply = (key) => (event) => {
+        const next = { ...form, [key]: event.target.value };
+        setForm(next);
+        apply(next);
+    };
+
+    const setAndDebouncedApply = (key) => (event) => {
+        const next = { ...form, [key]: event.target.value };
+        setForm(next);
+        scheduleApply(next);
     };
 
     const submit = (event) => {
@@ -105,13 +130,13 @@ export default function Index({ transactions, summary, filters, types }) {
                     className="grid gap-3 border-b border-slate-200 p-4 sm:grid-cols-2 lg:grid-cols-6"
                 >
                     <Field label="Dari tanggal">
-                        <Input type="date" value={form.date_from} onChange={set('date_from')} />
+                        <Input type="date" value={form.date_from} onChange={setAndApply('date_from')} />
                     </Field>
                     <Field label="Sampai tanggal">
-                        <Input type="date" value={form.date_to} onChange={set('date_to')} />
+                        <Input type="date" value={form.date_to} onChange={setAndApply('date_to')} />
                     </Field>
                     <Field label="Jenis transaksi">
-                        <Select value={form.type} onChange={set('type')}>
+                        <Select value={form.type} onChange={setAndApply('type')}>
                             <option value="">Semua jenis</option>
                             {types.map((type) => (
                                 <option key={type.value} value={type.value}>
@@ -121,30 +146,27 @@ export default function Index({ transactions, summary, filters, types }) {
                         </Select>
                     </Field>
                     <Field label="PIC / Operator">
-                        <Input value={form.pic} onChange={set('pic')} placeholder="Nama" />
+                        <Input value={form.pic} onChange={setAndDebouncedApply('pic')} placeholder="Nama" />
                     </Field>
                     <Field label="Cari item / referensi" className="lg:col-span-2">
                         <Input
                             value={form.search}
-                            onChange={set('search')}
+                            onChange={setAndDebouncedApply('search')}
                             placeholder="Tools Name YES, mesin, no. referensi…"
                         />
                     </Field>
                     <div className="flex flex-wrap items-center gap-2 sm:col-span-2 lg:col-span-6">
-                        <Button type="submit" size="sm">
-                            <Filter className="size-4" /> Terapkan Filter
-                        </Button>
-                        <Button variant="ghost" size="sm" onClick={reset}>
+                        <Button type="button" variant="ghost" size="sm" onClick={reset}>
                             <X className="size-4" /> Reset
                         </Button>
                         <span className="mx-1 h-5 w-px bg-slate-200" />
-                        <Button variant="outline" size="xs" onClick={() => quickRange(0)}>
+                        <Button type="button" variant="outline" size="xs" onClick={() => quickRange(0)}>
                             Hari ini
                         </Button>
-                        <Button variant="outline" size="xs" onClick={() => quickRange(6)}>
+                        <Button type="button" variant="outline" size="xs" onClick={() => quickRange(6)}>
                             7 hari
                         </Button>
-                        <Button variant="outline" size="xs" onClick={() => quickRange(29)}>
+                        <Button type="button" variant="outline" size="xs" onClick={() => quickRange(29)}>
                             30 hari
                         </Button>
                         {form.tool_id && (
