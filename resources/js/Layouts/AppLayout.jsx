@@ -1,6 +1,5 @@
 import { Head, Link, router, usePage } from '@inertiajs/react';
 import {
-    ArrowLeftRight,
     ClipboardList,
     FileSpreadsheet,
     FileWarning,
@@ -10,7 +9,9 @@ import {
     LayoutDashboard,
     LogOut,
     Menu,
+    PackagePlus,
     QrCode,
+    ReceiptText,
     ScanLine,
     UserCog,
     X,
@@ -46,18 +47,18 @@ const NAV_SECTIONS = [
         title: 'Transaksi',
         items: [
             {
-                href: '/transactions/create',
-                label: 'Transaksi IN / OUT',
-                icon: ArrowLeftRight,
+                href: '/transactions/in',
+                label: 'Transaksi IN',
+                icon: PackagePlus,
                 adminOnly: true,
-                isActive: (path) => path.startsWith('/transactions'),
+                isActive: (path) => path === '/transactions/in',
             },
             {
-                href: '/tool-usages',
-                label: 'Riwayat Pemakaian Life Time (Day)',
-                icon: Gauge,
+                href: '/transactions/in/history',
+                label: 'Riwayat Transaksi IN',
+                icon: ReceiptText,
                 adminOnly: true,
-                isActive: (path) => path.startsWith('/tool-usages'),
+                isActive: (path) => path.startsWith('/transactions/in/history'),
             },
             {
                 href: '/damage-reports/create',
@@ -70,6 +71,13 @@ const NAV_SECTIONS = [
                 label: 'Riwayat Kerusakan',
                 icon: ClipboardList,
                 isActive: (path) => path.startsWith('/damage-reports') && path !== '/damage-reports/create',
+            },
+            {
+                href: '/tool-usages',
+                label: 'Riwayat Pemakaian Life Time (Day)',
+                icon: Gauge,
+                adminOnly: true,
+                isActive: (path) => path.startsWith('/tool-usages'),
             },
         ],
     },
