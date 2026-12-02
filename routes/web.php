@@ -9,6 +9,7 @@ use App\Http\Controllers\ExcelSyncController;
 use App\Http\Controllers\ImportIssueController;
 use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\QrLabelController;
+use App\Http\Controllers\SsoController;
 use App\Http\Controllers\StockOpnameController;
 use App\Http\Controllers\StockTransactionController;
 use App\Http\Controllers\ToolController;
@@ -25,6 +26,11 @@ Route::middleware('guest')->group(function () {
     Route::get('/register', [AuthController::class, 'showRegister'])->name('register');
     Route::post('/register', [AuthController::class, 'register'])->name('register.store');
 });
+
+// 1b. "Pintu" Superapps (SSO). Di luar grup guest: PC bersama yang masih login orang lain
+//     tetap bisa berganti akun. Maks 10 percobaan/menit per IP (sesuai panduan Superapps).
+Route::get('/sso', [SsoController::class, 'show'])->name('sso.show');
+Route::post('/sso', [SsoController::class, 'store'])->middleware('throttle:10,1')->name('sso.store');
 
 // 2. Wajib login + akun aktif (Admin & PIC)
 Route::middleware(['auth', 'account.usable'])->group(function () {

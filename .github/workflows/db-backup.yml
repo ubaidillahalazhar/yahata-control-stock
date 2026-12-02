@@ -1,0 +1,55 @@
+# Backup otomatis database Neon setiap hari (lihat docs/DEPLOY.md → "Backup & restore").
+# Hasil: file .dump disimpan sebagai "artifact" di tab Actions GitHub selama 90 hari.
+# Butuh secret repo: NEON_DATABASE_URL (connection string Neon DIRECT, bukan -pooler).
+name: Backup database harian
+
+on:
+  schedule:
+    - cron: "0 18 * * *"   # 18:00 UTC = 01:00 WIB
+  workflow_dispatch:         # tombol "Run workflow" untuk backup manual kapan saja
+
+permissions:
+  contents: read
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      # Artifact di repo PUBLIK bisa diunduh siapa pun yang punya akun GitHub → backup data
+      # perusahaan hanya boleh disimpan bila repo privat.
+      - name: Pastikan repo privat
+        if: ${{ !github.event.repository.private }}
+        run: |
+          echo "::error::Repo ini PUBLIK. Backup tidak dibuat agar data perusahaan tidak bocor. Ubah repo menjadi Private (Settings → General → Danger Zone → Change visibility)."
+          exit 1
+
+      - name: Dump database (pg_dump)
+        env:
+          DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
+        run: |
+          if [ -z "$DATABASE_URL" ]; then
+            echo "::error::Secret NEON_DATABASE_URL belum diisi (Settings → Secrets and variables → Actions)."
+            exit 1
+          fi
+          FILE="yahata-$(TZ=Asia/Jakarta date +%Y%m%d-%H%M).dump"
+          # pg_dump versi 18 bisa membaca server Postgres 18 ke bawah.
+          docker run --rm -e DATABASE_URL postgres:18-alpine \
+            sh -c 'pg_dump "$DATABASE_URL" --format=custom --no-owner --no-privileges' > "$FILE"
+          echo "FILE=$FILE" >> "$GITHUB_ENV"
+          ls -lh "$FILE"
+
+      - name: Periksa file backup bisa dibaca
+        run: |
+          test -s "$FILE"
+          docker run --rm -v "$PWD:/b" postgres:18-alpine pg_restore --list "/b/$FILE" > list.txt
+          echo "Jumlah tabel dalam backup: $(grep -c 'TABLE DATA' list.txt)"
+          grep 'TABLE DATA' list.txt | awk '{print $(NF-1)}' | sort
+
+      - name: Simpan sebagai artifact (90 hari)
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.FILE }}
+          path: ${{ env.FILE }}
+          retention-days: 90
+          if-no-files-found: error

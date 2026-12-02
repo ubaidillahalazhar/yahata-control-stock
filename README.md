@@ -66,7 +66,9 @@ Import master juga bisa dari terminal:
 | Label QR | `/qr-labels` | Label per item / per mesin+rak, siap cetak |
 | 4. Excel Sync & Opname | `/sync` | Import master (bulk upsert), export control stock, template opname → upload → review selisih → terapkan |
 | 5. Audit Log | `/audit-log` | Filter tanggal, jenis, PIC, item; ringkasan per jenis; export Excel |
-| REST API | `/api/v1/tools`, `/api/v1/tools/summary`, `/api/v1/tools/{id}` | Read-only, memakai `ToolingResource` yang sama |
+| REST API | `/api/v1/tools`, `/api/v1/tools/summary`, `/api/v1/tools/{id}` | Read-only, memakai `ToolingResource` yang sama. **Wajib kunci** `X-Superapps-Key` |
+| Superapps — pintu | `/sso#tiket=...` | SSO dari Superapps YFI, akun dicocokkan lewat `users.nik` (lihat `docs/SUPERAPPS.md`) |
+| Superapps — jendela | `/api/v1/superapps/dashboard` | Angka ringkasan dashboard untuk ditampilkan di Superapps (kunci API + filter IP + throttle) |
 
 ---
 
@@ -153,11 +155,53 @@ tests/                     Unit (rumus vs Excel), Feature (mutasi stok, damage, 
 ## 7. Testing
 
 ```bash
-php artisan test        # memakai SQLite in-memory (lihat phpunit.xml)
+php vendor/bin/phpunit  # memakai SQLite in-memory (lihat phpunit.xml)
 ```
 
-## 8. Catatan pengembangan berikutnya
+## 8. Deploy, jaringan kantor & Superapps
 
-- Aplikasi **belum memakai login**. Sebelum dipakai di jaringan produksi, tambahkan autentikasi
-  (mis. Laravel Breeze/Fortify) dan batasi menu Sinkronisasi/Opname untuk admin.
-- Session/cache memakai driver `file`; untuk banyak pengguna bersamaan bisa diganti `database`/`redis`.
+Panduan langkah demi langkah: **[`docs/DEPLOY.md`](docs/DEPLOY.md)**.
+Spesifikasi untuk tim Superapps: **[`docs/SUPERAPPS.md`](docs/SUPERAPPS.md)**.
+
+Hosting **sementara** (sampai PT membeli domain): Render (Docker, gratis) + Neon (PostgreSQL, gratis),
+backup harian lewat GitHub Actions (`.github/workflows/db-backup.yml`, simpan 90 hari).
+
+| File | Fungsi |
+|------|--------|
+| `Dockerfile`, `docker/start.sh` | Image server: build React → PHP 8.3 + Apache; saat start: cache config, `migrate`, Apache |
+| `render.yaml` | Blueprint Render (variabel non-rahasia; rahasia diisi di dashboard) |
+| `config/office.php`, `RestrictToOfficeNetwork` | Hanya IP jaringan kantor yang boleh membuka halaman web |
+| `config/services.php` | `SSO_SECRET`, `SUPERAPPS_API_KEY`, `SUPERAPPS_ALLOWED_IPS` |
+
+Variabel `.env` baru:
+
+```dotenv
+# Jaringan kantor (default mati agar development tidak terkunci)
+OFFICE_IP_RESTRICTION=false        # server: true. Darurat (semua terkunci): false
+OFFICE_ALLOWED_IPS=103.75.54.228   # IP publik kantor; koma untuk >1; CIDR didukung
+TRUSTED_PROXIES=                   # di belakang proxy (Render): *
+
+# Superapps
+SSO_SECRET=                        # min. 32 karakter; dev ≠ produksi; jangan di git
+SUPERAPPS_API_KEY=                 # min. 32 karakter; beda dari SSO_SECRET
+SUPERAPPS_ALLOWED_IPS=             # IP server Superapps (kosong = belum dibatasi)
+
+# Hosting: sesi & cache di database (disk Render gratis tidak permanen)
+SESSION_DRIVER=database
+CACHE_STORE=database
+```
+
+Perintah baru:
+
+```bash
+php artisan admin:create --name="Nama" --email=admin@yahata.co.id --nik=90011   # admin aman (password tersembunyi)
+php artisan sso:tiket 90011                                                     # uji SSO tanpa Superapps
+```
+
+> `AdminUserSeeder` berisi password contoh — **hanya untuk laptop development**, jangan dijalankan ke server online.
+
+## 9. Catatan pengembangan berikutnya
+
+- Enkripsi file backup database dengan kata sandi.
+- IP statis dari ISP kantor + domain/subdomain PT untuk produksi (lihat `docs/DEPLOY.md` Tahap 9).
+- Isi `SUPERAPPS_ALLOWED_IPS` setelah tim Superapps memberi IP servernya.

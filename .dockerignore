@@ -1,0 +1,22 @@
+# Jangan ikut dikirim ke image (rahasia, hasil build lokal, data lokal).
+.env
+.env.*
+.git
+.github
+node_modules
+vendor
+public/build
+public/hot
+public/storage
+storage/logs/*
+storage/framework/cache/*
+storage/framework/sessions/*
+storage/framework/views/*
+storage/app/*
+bootstrap/cache/*.php
+database/*.sqlite
+tests
+.phpunit.cache
+.phpunit.result.cache
+.DS_Store
+*.log

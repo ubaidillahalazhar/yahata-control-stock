@@ -1,8 +1,10 @@
 <?php
 
+use App\Http\Middleware\AuthenticateSuperapps;
 use App\Http\Middleware\EnsureAccountIsUsable;
 use App\Http\Middleware\EnsureUserIsAdmin;
 use App\Http\Middleware\HandleInertiaRequests;
+use App\Http\Middleware\RestrictToOfficeNetwork;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -18,6 +20,10 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
+        // Paling awal: di luar jaringan kantor langsung ditolak (sebelum sesi/halaman dimuat).
+        // /up (health check hosting) dan /api tidak lewat grup web → tidak terkena.
+        $middleware->web(prepend: [RestrictToOfficeNetwork::class]);
+
         $middleware->web(append: [
             HandleInertiaRequests::class,
             AddLinkHeadersForPreloadedAssets::class,
@@ -26,6 +32,7 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->alias([
             'admin' => EnsureUserIsAdmin::class,
             'account.usable' => EnsureAccountIsUsable::class,
+            'superapps.key' => AuthenticateSuperapps::class,
         ]);
 
         $middleware->redirectGuestsTo('/login');
