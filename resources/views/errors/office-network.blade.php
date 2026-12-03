@@ -21,6 +21,11 @@
         .ip strong { display: block; font-family: ui-monospace, Consolas, monospace; font-size: 18px; color: #fbbf24; word-break: break-all; }
         ul { margin: 0; padding-left: 18px; font-size: 14px; color: #94a3b8; }
         li { margin-bottom: 4px; }
+        details { margin-top: 18px; font-size: 13px; color: #94a3b8; }
+        summary { cursor: pointer; }
+        dl { margin: 8px 0 0; font-family: ui-monospace, Consolas, monospace; }
+        dt { color: #cbd5e1; margin-top: 6px; }
+        dd { margin: 0; word-break: break-all; }
     </style>
 </head>
 <body>
@@ -39,6 +44,18 @@
         <li>Sudah memakai WiFi kantor tetapi tetap muncul? Kirim IP di atas ke admin sistem.
             Kemungkinan IP internet kantor baru berganti.</li>
     </ul>
+
+    @if (! empty($trace))
+        <details>
+            <summary>Info teknis (untuk admin)</summary>
+            <dl>
+                @foreach ($trace as $name => $value)
+                    <dt>{{ $name }}</dt>
+                    <dd>{{ \Illuminate\Support\Str::limit($value, 200) }}</dd>
+                @endforeach
+            </dl>
+        </details>
+    @endif
 </main>
 </body>
 </html>

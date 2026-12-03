@@ -23,4 +23,9 @@ return [
     // dibaca dari header X-Forwarded-For. Kosongkan bila aplikasi diakses langsung.
     'trusted_proxies' => env('TRUSTED_PROXIES'),
 
+    // Header berisi IP asli pengunjung yang diisi CDN di depan hosting.
+    // Render (di belakang Cloudflare): CF-Connecting-IP. Kosongkan bila tidak ada CDN —
+    // header ini HANYA aman bila semua lalu lintas pasti lewat CDN tersebut.
+    'client_ip_header' => env('OFFICE_CLIENT_IP_HEADER'),
+
 ];
