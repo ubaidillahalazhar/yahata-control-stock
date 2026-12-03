@@ -1,5 +1,5 @@
 import { Link, router, usePage } from '@inertiajs/react';
-import { Check, ChevronDown, ClipboardList, Printer, ScanLine, Search, X } from 'lucide-react';
+import { Check, ChevronDown, ClipboardList, FileSpreadsheet, Printer, ScanLine, Search, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Pagination from '@/Components/Pagination';
 import { Button, Card, EmptyState, Field, Input, Select, cn } from '@/Components/ui';
@@ -71,6 +71,33 @@ export default function Index({ reports, filters, reasons, actions, attention = 
         setForm(next);
         apply(next);
     };
+
+    const exportUrl = useMemo(() => {
+        const params = new URLSearchParams();
+        Object.entries(form).forEach(([key, value]) => {
+            if (value !== null && value !== undefined && String(value).trim() !== '') {
+                params.set(key, String(value).trim());
+            }
+        });
+        const query = params.toString();
+        return query ? `/damage-reports/export?${query}` : '/damage-reports/export';
+    }, [form]);
+
+    const headerActions = (
+        <div className="flex flex-wrap items-center gap-2">
+            <a
+                href={exportUrl}
+                className="inline-flex items-center gap-2 rounded-lg border border-emerald-600 bg-emerald-50 px-3.5 py-2 text-sm font-semibold text-emerald-800 shadow-2xs transition hover:bg-emerald-600 hover:text-white"
+            >
+                <FileSpreadsheet className="size-4" />
+                Download Riwayat Kerusakan
+            </a>
+            <Button as={Link} href="/damage-reports/create">
+                <ScanLine className="size-4" />
+                Form Kerusakan
+            </Button>
+        </div>
+    );
 
     const content = (
         <>
@@ -332,11 +359,7 @@ export default function Index({ reports, filters, reasons, actions, attention = 
             <AppLayout
                 title="Riwayat Laporan Kerusakan"
                 subtitle="Seluruh laporan kerusakan & penggantian part dari form QR"
-                actions={
-                    <Button as={Link} href="/damage-reports/create" size="sm">
-                        <ScanLine className="size-4" /> Form Kerusakan
-                    </Button>
-                }
+                actions={headerActions}
             >
                 {content}
             </AppLayout>
@@ -354,9 +377,7 @@ export default function Index({ reports, filters, reasons, actions, attention = 
                         Laporan kerusakan &amp; penggantian part yang Anda buat
                     </p>
                 </div>
-                <Button as={Link} href="/damage-reports/create" size="sm">
-                    <ScanLine className="size-4" /> Form Kerusakan
-                </Button>
+                {headerActions}
             </div>
             {content}
         </PicLayout>

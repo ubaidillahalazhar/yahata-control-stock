@@ -38,6 +38,7 @@ Route::middleware(['auth', 'account.usable'])->group(function () {
 
     // Module 3 — QR Damage & Part Replacement Form + History (PIC hanya melihat laporannya sendiri)
     Route::get('/damage-reports', [DamageReportController::class, 'index'])->name('damage-reports.index');
+    Route::get('/damage-reports/export', [DamageReportController::class, 'export'])->name('damage-reports.export');
     Route::get('/damage-reports/create', [DamageReportController::class, 'create'])->name('damage-reports.create');
     Route::post('/damage-reports', [DamageReportController::class, 'store'])->name('damage-reports.store');
     Route::get('/damage-reports/{damageReport}', [DamageReportController::class, 'show'])
