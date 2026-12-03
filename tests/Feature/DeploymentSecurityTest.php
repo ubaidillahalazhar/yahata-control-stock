@@ -118,6 +118,77 @@ class DeploymentSecurityTest extends TestCase
             ->assertForbidden();
     }
 
+    // ===== Render: X-Forwarded-For diakhiri IP internal Render, IP asli di CF-Connecting-IP =====
+
+    private function behindRender(): void
+    {
+        $this->restrictToOffice();
+        TrustProxies::at('*');
+        config(['office.client_ip_header' => 'CF-Connecting-IP']);
+    }
+
+    public function test_tanpa_header_cdn_ip_internal_render_terbaca_dan_ditolak(): void
+    {
+        // Kondisi yang terlihat di Render sebelum perbaikan: halaman tolakan menampilkan 10.x.
+        $this->restrictToOffice();
+        TrustProxies::at('*');
+
+        $this->withServerVariables(['REMOTE_ADDR' => '10.27.0.9'])
+            ->withHeader('X-Forwarded-For', self::OFFICE_IP.', 172.70.1.1, 10.27.133.137')
+            ->get('/')
+            ->assertForbidden()
+            ->assertSee('10.27.133.137')
+            ->assertSee('Info teknis');
+    }
+
+    public function test_ip_asli_dibaca_dari_header_cdn(): void
+    {
+        $this->behindRender();
+
+        $this->withServerVariables(['REMOTE_ADDR' => '10.27.0.9'])
+            ->withHeader('X-Forwarded-For', self::OFFICE_IP.', 172.70.1.1, 10.27.133.137')
+            ->withHeader('CF-Connecting-IP', self::OFFICE_IP)
+            ->get('/')
+            ->assertOk();
+    }
+
+    public function test_header_cdn_dari_luar_kantor_tetap_ditolak_meski_x_forwarded_for_dipalsukan(): void
+    {
+        $this->behindRender();
+
+        // Penyerang menulis IP kantor di X-Forwarded-For; Cloudflare mengisi CF-Connecting-IP dengan IP aslinya.
+        $this->withServerVariables(['REMOTE_ADDR' => '10.27.0.9'])
+            ->withHeader('X-Forwarded-For', self::OFFICE_IP.', 114.10.20.30, 10.27.133.137')
+            ->withHeader('CF-Connecting-IP', '114.10.20.30')
+            ->get('/')
+            ->assertForbidden()
+            ->assertSee('114.10.20.30');
+    }
+
+    public function test_header_cdn_tidak_sah_atau_kosong_gagal_tertutup(): void
+    {
+        $this->behindRender();
+
+        $this->withServerVariables(['REMOTE_ADDR' => '10.27.0.9'])
+            ->withHeader('CF-Connecting-IP', 'bukan-ip')
+            ->get('/')
+            ->assertForbidden();
+
+        $this->withServerVariables(['REMOTE_ADDR' => '10.27.0.9'])
+            ->get('/')
+            ->assertForbidden();
+    }
+
+    public function test_header_cdn_diabaikan_bila_tidak_dikonfigurasi(): void
+    {
+        $this->restrictToOffice();
+
+        $this->withServerVariables(['REMOTE_ADDR' => '114.10.20.30'])
+            ->withHeader('CF-Connecting-IP', self::OFFICE_IP)
+            ->get('/')
+            ->assertForbidden();
+    }
+
     // ===================== API Superapps ("jendela") =====================
 
     private function configureApi(array $allowedIps = []): void

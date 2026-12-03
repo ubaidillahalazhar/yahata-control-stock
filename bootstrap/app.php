@@ -5,6 +5,7 @@ use App\Http\Middleware\EnsureAccountIsUsable;
 use App\Http\Middleware\EnsureUserIsAdmin;
 use App\Http\Middleware\HandleInertiaRequests;
 use App\Http\Middleware\RestrictToOfficeNetwork;
+use App\Http\Middleware\UseClientIpHeader;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -20,6 +21,9 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
+        // Paling awal (sebelum TrustProxies): IP asli dari header CDN bila OFFICE_CLIENT_IP_HEADER diisi.
+        $middleware->prepend(UseClientIpHeader::class);
+
         // Paling awal: di luar jaringan kantor langsung ditolak (sebelum sesi/halaman dimuat).
         // /up (health check hosting) dan /api tidak lewat grup web → tidak terkena.
         $middleware->web(prepend: [RestrictToOfficeNetwork::class]);

@@ -37,6 +37,13 @@ class RestrictToOfficeNetwork
             'user_agent' => mb_substr((string) $request->userAgent(), 0, 200),
         ]);
 
-        return response()->view('errors.office-network', ['ip' => $ip], 403);
+        // Info teknis untuk admin saat menyetel proxy/CDN (hanya data milik pengunjung sendiri).
+        $trace = array_filter([
+            'CF-Connecting-IP' => $request->server('HTTP_CF_CONNECTING_IP'),
+            'True-Client-IP' => $request->server('HTTP_TRUE_CLIENT_IP'),
+            'X-Forwarded-For' => $request->server('HTTP_X_FORWARDED_FOR'),
+        ]);
+
+        return response()->view('errors.office-network', ['ip' => $ip, 'trace' => $trace], 403);
     }
 }

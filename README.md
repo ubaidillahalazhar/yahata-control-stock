@@ -258,6 +258,7 @@ Variabel `.env` baru:
 OFFICE_IP_RESTRICTION=false        # server: true. Darurat (semua terkunci): false
 OFFICE_ALLOWED_IPS=103.75.54.228   # IP publik kantor; koma untuk >1; CIDR didukung
 TRUSTED_PROXIES=                   # di belakang proxy (Render): *
+OFFICE_CLIENT_IP_HEADER=           # Render (lewat Cloudflare): CF-Connecting-IP
 
 # Superapps
 SSO_SECRET=                        # min. 32 karakter; dev ≠ produksi; jangan di git

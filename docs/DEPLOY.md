@@ -304,6 +304,7 @@ laptop: kerjakan di branch → test → push branch → Pull Request → merge k
 | Gejala | Penyebab umum | Solusi |
 |---|---|---|
 | Semua orang melihat halaman tolakan | IP kantor berganti | Tahap 6 "Jika IP kantor berganti", atau sakelar darurat |
+| Halaman tolakan menampilkan IP `10.x.x.x` yang berganti-ganti | Itu IP internal Render, bukan IP pengunjung; `OFFICE_CLIENT_IP_HEADER` belum diisi | Environment Render: `OFFICE_CLIENT_IP_HEADER=CF-Connecting-IP`. **Jangan** memasukkan IP `10.x` ke `OFFICE_ALLOWED_IPS` |
 | Error 500 setelah deploy | Variabel kurang (`APP_KEY`, `DB_URL`) | Render → Logs; lengkapi Environment |
 | Pembukaan pertama sangat lambat | Render/Neon sedang tidur | Normal di paket gratis; tunggu |
 | Login SSO: "tiket tidak sah" | `SSO_SECRET` beda / jam server salah / tiket dipakai ulang | Samakan kunci; buka lagi dari Superapps |

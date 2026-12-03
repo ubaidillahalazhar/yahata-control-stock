@@ -56,6 +56,8 @@ services:
         value: "true"
       - key: OFFICE_ALLOWED_IPS # IP publik kantor (koma untuk lebih dari satu)
         value: 103.75.54.228
+      - key: OFFICE_CLIENT_IP_HEADER # Render ada di belakang Cloudflare → IP asli pengunjung
+        value: CF-Connecting-IP
 
       # --- Superapps ---
       - key: SSO_SECRET         # dari/ke tim Superapps lewat pesan pribadi, min. 32 karakter
