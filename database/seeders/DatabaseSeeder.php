@@ -2,37 +2,19 @@
 
 namespace Database\Seeders;
 
-use App\Services\ToolingMasterSyncService;
 use Illuminate\Database\Seeder;
 
 class DatabaseSeeder extends Seeder
 {
     /**
-     * Isi master tooling dari file contoh `database/seeders/data/yahata_tools.xlsx`
-     * (salinan `yahata tools (1).xlsx`, sheet "control stock").
+     * Database awal yang bersih: hanya akun admin (Mas Sigit & Pak Apri).
+     * Data master tooling diisi lewat web: Sinkronisasi Excel → Import Master.
+     *
+     * Khusus laptop development — jangan dijalankan ke server online
+     * (password contoh tertulis di AdminUserSeeder).
      */
-    public function run(ToolingMasterSyncService $sync): void
+    public function run(): void
     {
-        $path = database_path('seeders/data/yahata_tools.xlsx');
-
-        if (! is_file($path)) {
-            $this->command?->warn("File contoh tidak ditemukan: {$path}");
-
-            return;
-        }
-
-        $result = $sync->import($path, false, 'SEEDER');
-
-        $this->command?->info(sprintf(
-            'Master tooling: %d item baru, %d diperbarui, %d dilewati (ref %s).',
-            $result['created'],
-            $result['updated'],
-            $result['skipped'],
-            $result['reference_no'],
-        ));
-
-        foreach ($result['warnings'] as $warning) {
-            $this->command?->warn($warning);
-        }
+        $this->call(AdminUserSeeder::class);
     }
 }
