@@ -98,8 +98,12 @@ Route::middleware(['auth', 'account.usable'])->group(function () {
             ->whereNumber('station')
             ->name('stations.destroy');
 
-        // Module 2 — Quick Stock Transaction (IN / OUT)
-        Route::get('/transactions/create', [StockTransactionController::class, 'create'])->name('transactions.create');
+        // Module 2 — Transaksi IN (Form Penerimaan Barang), Riwayat & Slip Cetak
+        Route::get('/transactions/in', [StockTransactionController::class, 'createIn'])->name('transactions.in.create');
+        Route::post('/transactions/in', [StockTransactionController::class, 'storeIn'])->name('transactions.in.store');
+        Route::get('/transactions/in/history', [StockTransactionController::class, 'historyIn'])->name('transactions.in.history');
+        Route::get('/transactions/in/history/export', [StockTransactionController::class, 'exportHistoryIn'])->name('transactions.in.history.export');
+        Route::get('/transactions/create', fn () => redirect()->route('transactions.in.create'))->name('transactions.create');
         Route::post('/transactions', [StockTransactionController::class, 'store'])->name('transactions.store');
         Route::get('/transactions/{stockTransaction}', [StockTransactionController::class, 'show'])
             ->whereNumber('stockTransaction')

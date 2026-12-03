@@ -50,6 +50,12 @@ Ilhan tetap bisa mengakses bila ia terdaftar sebagai *collaborator* (Settings �
 **1.2 Gabungkan branch deploy ke `main`.**
 Render men-deploy dari `main`. Push branch `ubai/deploy-superapps`, buat Pull Request, review, merge.
 
+- `git push` **tidak** membuat Pull Request. Buka PR manual: GitHub → tab **Pull requests** → **New pull request**
+  → *base:* `main`, *compare:* `ubai/deploy-superapps` → **Create pull request**.
+- `Everything up-to-date` saat push = commit itu sudah ada di GitHub; tidak ada yang baru untuk dikirim.
+- Jika `main` sudah maju (PR orang lain di-merge), gabungkan dulu `main` ke branch Anda
+  (`git merge main`) dan selesaikan bentrok di laptop, baru push lagi — supaya PR bisa di-merge bersih.
+
 **Cek berhasil:** buka repo dari jendela *incognito* → harus muncul 404.
 
 > **Belajar:** repo privat ≠ aman sepenuhnya. Rahasia (password, kunci) tetap **tidak boleh** masuk git,
@@ -113,10 +119,14 @@ Remove-Item Env:DB_URL
 Jalankan di laptop, simpan hasilnya di password manager:
 
 ```powershell
-php artisan key:generate --show                 # → APP_KEY  (base64:....)
-php -r "echo bin2hex(random_bytes(32));"        # → SSO_SECRET (64 karakter)
-php -r "echo bin2hex(random_bytes(32));"        # → SUPERAPPS_API_KEY (jalankan lagi, harus beda)
+php artisan key:generate --show                 # → APP_KEY  (base64:....)  ← WAJIB sekarang
+php -r "echo bin2hex(random_bytes(32));"        # → SSO_SECRET (64 karakter)       ← nanti (Tahap 8)
+php -r "echo bin2hex(random_bytes(32));"        # → SUPERAPPS_API_KEY (harus beda) ← nanti (Tahap 8)
 ```
+
+> **Deploy pertama cukup `APP_KEY`.** Aplikasi Superapps belum dibuat (nanti proyek terpisah).
+> Selama `SSO_SECRET` dan `SUPERAPPS_API_KEY` kosong, halaman `/sso` menolak semua tiket dan
+> API `/api/v1/...` menjawab `503` — aman, dan aplikasi tooling tetap berjalan normal.
 
 | Kunci | Fungsi | Jika bocor |
 |---|---|---|
@@ -140,9 +150,9 @@ kirim lewat pesan pribadi dan hapus pesannya. Kunci dev (laptop) dan kunci serve
    | `APP_KEY` | dari Tahap 4 |
    | `APP_URL` | `https://yahata-control-stock.onrender.com` (sesuai nama service; cek setelah dibuat) |
    | `DB_URL` | connection string Neon dari Tahap 2 |
-   | `SSO_SECRET` | dari Tahap 4 (boleh diisi belakangan) |
-   | `SUPERAPPS_API_KEY` | dari Tahap 4 |
-   | `SUPERAPPS_ALLOWED_IPS` | kosongkan dulu sampai IP server Superapps diketahui |
+   | `SSO_SECRET` | **kosongkan** (diisi di Tahap 8) |
+   | `SUPERAPPS_API_KEY` | **kosongkan** (diisi di Tahap 8) |
+   | `SUPERAPPS_ALLOWED_IPS` | **kosongkan** (diisi di Tahap 8) |
 
 4. **Apply** → tunggu build (5–10 menit pertama kali). Ikuti tab **Logs**.
 
@@ -238,7 +248,10 @@ Jangan menimpa database yang sedang dipakai sebelum yakin hasil restore benar.
 
 ---
 
-## Tahap 8 — Superapps
+## Tahap 8 — Superapps (DILEWATI DULU)
+
+> Kerjakan tahap ini **setelah aplikasi Superapps (proyek terpisah) siap**. Sisi tooling sudah
+> menyediakan "colokannya"; di sini kita hanya mengisi kunci dan menguji sambungannya.
 
 1. Isi `SSO_SECRET` dan `SUPERAPPS_API_KEY` di Render (Tahap 4).
 2. Kirim [`docs/SUPERAPPS.md`](SUPERAPPS.md) ke tim Superapps; minta IP server Superapps → `SUPERAPPS_ALLOWED_IPS`.

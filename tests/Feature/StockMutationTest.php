@@ -157,7 +157,9 @@ class StockMutationTest extends TestCase
 
         $this->get('/')->assertOk();
         $this->get("/tools/{$tool->id}")->assertOk();
-        $this->get('/transactions/create')->assertOk();
+        $this->get('/transactions/create')->assertRedirect(route('transactions.in.create'));
+        $this->get('/transactions/in')->assertOk();
+        $this->get('/transactions/in/history')->assertOk();
         $this->get("/damage-reports/create?tool_id={$tool->id}")->assertOk();
         $this->get('/damage-reports')->assertOk();
         $this->get('/qr-labels')->assertOk();

@@ -6,6 +6,7 @@ use App\Enums\TransactionType;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Carbon;
 
 /**
  * Histori mutasi stok (audit log). Baris tidak pernah diubah setelah dibuat.
@@ -13,10 +14,12 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property int $id
  * @property int $tool_id
  * @property TransactionType $type
+ * @property Carbon|null $transaction_date
  * @property int $qty_change
  * @property int $stock_before
  * @property int $stock_after
  * @property string|null $reference_no
+ * @property string|null $supplier
  * @property string|null $pic_name
  * @property string|null $notes
  * @property int|null $damage_report_id
@@ -26,10 +29,12 @@ class StockTransaction extends Model
     protected $fillable = [
         'tool_id',
         'type',
+        'transaction_date',
         'qty_change',
         'stock_before',
         'stock_after',
         'reference_no',
+        'supplier',
         'pic_name',
         'notes',
         'damage_report_id',
@@ -39,6 +44,7 @@ class StockTransaction extends Model
     {
         return [
             'type' => TransactionType::class,
+            'transaction_date' => 'date',
             'qty_change' => 'integer',
             'stock_before' => 'integer',
             'stock_after' => 'integer',
@@ -56,7 +62,7 @@ class StockTransaction extends Model
     }
 
     /**
-     * Filter audit log: date_from, date_to, type, pic, search, tool_id.
+     * Filter audit log & riwayat transaksi: date_from, date_to, type, pic, search, tool_id.
      *
      * @param  array<string, mixed>  $filters
      */
@@ -65,14 +71,15 @@ class StockTransaction extends Model
         $like = static fn (string $value): string => '%'.mb_strtolower(trim($value)).'%';
 
         $query
-            ->when($filters['date_from'] ?? null, fn (Builder $q, string $date) => $q->whereDate('created_at', '>=', $date))
-            ->when($filters['date_to'] ?? null, fn (Builder $q, string $date) => $q->whereDate('created_at', '<=', $date))
+            ->when($filters['date_from'] ?? null, fn (Builder $q, string $date) => $q->whereRaw('COALESCE(transaction_date, CAST(created_at AS DATE)) >= ?', [$date]))
+            ->when($filters['date_to'] ?? null, fn (Builder $q, string $date) => $q->whereRaw('COALESCE(transaction_date, CAST(created_at AS DATE)) <= ?', [$date]))
             ->when($filters['type'] ?? null, fn (Builder $q, string $type) => $q->where('type', $type))
             ->when($filters['tool_id'] ?? null, fn (Builder $q, $toolId) => $q->where('tool_id', (int) $toolId))
             ->when($filters['pic'] ?? null, fn (Builder $q, string $pic) => $q->whereRaw('LOWER(pic_name) LIKE ?', [$like($pic)]))
             ->when($filters['search'] ?? null, function (Builder $q, string $search) use ($like): void {
                 $q->where(function (Builder $inner) use ($search, $like): void {
                     $inner->whereRaw('LOWER(reference_no) LIKE ?', [$like($search)])
+                        ->orWhereRaw('LOWER(supplier) LIKE ?', [$like($search)])
                         ->orWhereHas('tool', function (Builder $tool) use ($search, $like): void {
                             $tool->whereRaw('LOWER(tools_name_yes) LIKE ?', [$like($search)])
                                 ->orWhereRaw('LOWER(tools_name) LIKE ?', [$like($search)])
