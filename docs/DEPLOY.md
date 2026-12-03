@@ -310,3 +310,20 @@ laptop: kerjakan di branch → test → push branch → Pull Request → merge k
 | Login SSO: "NIK belum terdaftar" | Kolom `nik` akun kosong/beda | Isi NIK di Pengaturan Akun |
 | Halaman tampil tanpa CSS | Asset build gagal | Render → Logs bagian `npm run build` |
 | Backup gagal "Repo ini PUBLIK" | Repo belum privat | Tahap 1.1 |
+| Dari laptop: `Endpoint ID is not specified` | PHP XAMPP memakai libpq lama (11.x, belum mendukung SNI) | Khusus laptop: password ditulis `endpoint%3D<ep-id>%24<password>` (lihat di bawah). Render tidak perlu |
+| Password database ikut terkirim ke chat/file | Bocor | Neon → **Roles** → `neondb_owner` → **Reset password**, lalu perbarui `DB_URL` di Render |
+
+**Connection string khusus laptop (libpq lama).** Tempel string asli hanya di terminal:
+
+```powershell
+$asli = 'CONNECTION_STRING_ASLI_DARI_NEON'
+$u = [uri]$asli
+$ep = $u.Host.Split('.')[0] -replace '-pooler$', ''
+$user, $pw = $u.UserInfo.Split(':', 2)
+$env:DB_URL = "postgresql://${user}:endpoint%3D$ep%24$pw@$($u.Host)$($u.PathAndQuery)"
+"Endpoint ID: $ep"
+php artisan db:show
+Remove-Item Env:DB_URL, Variable:asli, Variable:pw
+```
+
+Endpoint ID = bagian host sebelum titik pertama, tanpa `-pooler` (mis. `ep-nama-acak-123456`).
