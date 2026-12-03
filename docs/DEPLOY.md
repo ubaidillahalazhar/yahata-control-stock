@@ -41,7 +41,7 @@ Batasan paket gratis yang perlu diketahui PIC/mentor:
 
 **1.1 Jadikan repo PRIVAT (wajib sebelum ada data asli).**
 Saat ini repo publik, sehingga siapa pun bisa melihat kodenya, termasuk `database/database.sqlite`,
-`database/seeders/data/yahata_tools.xlsx`, dan password contoh di `AdminUserSeeder.php`.
+`tests/Fixtures/yahata_tools.xlsx`, dan password contoh di `AdminUserSeeder.php`.
 Backup harian juga sengaja **menolak berjalan** selama repo publik.
 
 GitHub → repo → **Settings** → **General** → paling bawah *Danger Zone* → **Change visibility** → **Private**.
@@ -107,7 +107,8 @@ Remove-Item Env:DB_URL
 
 - `migrate` membuat semua tabel (Render juga menjalankannya otomatis setiap deploy; aman diulang).
 - `admin:create` meminta password secara tersembunyi. `--nik` = NIK asli di Superapps (boleh dikosongkan dulu).
-- **Jangan** jalankan `php artisan db:seed --class=AdminUserSeeder` ke Neon: password-nya tertulis di repo.
+- **Jangan** jalankan `php artisan db:seed` atau `migrate --seed` ke Neon: seeder membuat akun admin
+  dengan password yang tertulis di repo.
 - Data master tooling diisi nanti lewat web: menu **Sinkronisasi Excel → Import Master**.
 
 **Cek berhasil:** dashboard Neon → **Tables** → ada tabel `users`, `tools_inventory`, `cache`, `sessions`, dll.

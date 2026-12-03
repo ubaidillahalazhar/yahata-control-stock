@@ -33,8 +33,8 @@ cp .env.example .env          # Windows: copy .env.example .env
 php artisan key:generate
 
 # Buat database "yahata_tools" lalu sesuaikan DB_* di .env
-php artisan migrate --seed                        # --seed = import contoh yahata_tools.xlsx
-php artisan db:seed --class=AdminUserSeeder       # akun admin awal (lihat file seeder)
+php artisan migrate --seed       # tabel + 2 akun admin (Mas Sigit & Pak Apri, lihat AdminUserSeeder)
+                                 # master tooling diisi lewat web: Sinkronisasi Excel → Import Master
 
 npm install
 npm run build                 # atau `npm run dev` saat development
@@ -218,7 +218,7 @@ app/
                            ToolingMasterSyncService, StockOpnameService, DashboardSummaryService
 database/migrations/       tools_inventory, damage_reports, stock_transactions, users (role/status/PIN),
                            tool_usage_logs, tool_import_issues, notifications, usage_import_batches, tool_stations
-database/seeders/          DatabaseSeeder (contoh master), AdminUserSeeder, data/yahata_tools.xlsx
+database/seeders/          DatabaseSeeder (hanya memanggil AdminUserSeeder), AdminUserSeeder
 resources/js/
 ├── Components/            ui, StatusBadge, KpiCard, LifeBar, StationPanel, UsageForm, UsageLogTable, UsageImportReview,
 │                          DamageShotCount, ShotCountCompare, AdminNotifications, PinInput, ToolCombobox, ...
