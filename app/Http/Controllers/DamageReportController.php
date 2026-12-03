@@ -16,10 +16,19 @@ use App\Notifications\DamageReportNeedsReview;
 use App\Notifications\DamageReportSubmitted;
 use App\Services\DamageReportService;
 use App\Services\ShotCountService;
+use BackedEnum;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
+use PhpOffice\PhpSpreadsheet\Cell\Coordinate;
+use PhpOffice\PhpSpreadsheet\Spreadsheet;
+use PhpOffice\PhpSpreadsheet\Style\Alignment;
+use PhpOffice\PhpSpreadsheet\Style\Border;
+use PhpOffice\PhpSpreadsheet\Style\Fill;
+use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class DamageReportController extends Controller
 {
@@ -31,21 +40,42 @@ class DamageReportController extends Controller
     ) {}
 
     /**
+     * Ambil parameter filter yang valid dari request.
+     *
+     * @return array<string, mixed>
+     */
+    private function extractFilters(ListFilterRequest $request): array
+    {
+        return array_intersect_key($request->filters(), array_flip(self::FILTER_KEYS));
+    }
+
+    /**
+     * Query terpadu untuk tampilan Riwayat Kerusakan & Export Excel.
+     */
+    private function buildFilteredQuery(ListFilterRequest $request): Builder
+    {
+        $filters = $this->extractFilters($request);
+        $toolId = $request->integer('tool_id') > 0 ? $request->integer('tool_id') : null;
+
+        return DamageReport::query()
+            ->with('tool')
+            ->visibleTo($request->user())
+            ->filter($filters)
+            ->when($toolId, fn (Builder $query) => $query->where('tool_id', $toolId))
+            ->latest('reported_at')
+            ->latest('id');
+    }
+
+    /**
      * Riwayat seluruh laporan kerusakan.
      */
     public function index(ListFilterRequest $request): Response
     {
-        $filters = array_intersect_key($request->filters(), array_flip(self::FILTER_KEYS));
+        $filters = $this->extractFilters($request);
         $toolId = $request->integer('tool_id') > 0 ? $request->integer('tool_id') : null;
         $user = $request->user();
 
-        $reports = DamageReport::query()
-            ->with('tool')
-            ->visibleTo($user)
-            ->filter($filters)
-            ->when($toolId, fn ($query) => $query->where('tool_id', $toolId))
-            ->latest('reported_at')
-            ->latest('id')
+        $reports = $this->buildFilteredQuery($request)
             ->paginate(20)
             ->withQueryString();
 
@@ -69,6 +99,173 @@ class DamageReportController extends Controller
             'reasons' => DamageReason::options(),
             'actions' => DamageAction::options(),
             'tools' => $tools,
+        ]);
+    }
+
+    /**
+     * Export rekapitulasi Riwayat Kerusakan ke format .xlsx sesuai filter aktif.
+     */
+    public function export(ListFilterRequest $request): StreamedResponse
+    {
+        $filters = $this->extractFilters($request);
+        $toolId = $request->integer('tool_id') > 0 ? $request->integer('tool_id') : null;
+        $reports = $this->buildFilteredQuery($request)->get();
+
+        $spreadsheet = new Spreadsheet();
+        $sheet = $spreadsheet->getActiveSheet();
+        $sheet->setTitle('Riwayat Kerusakan');
+
+        // Kop / Judul Laporan
+        $sheet->setCellValue('A1', 'PT. YAHATA FASTENER INDONESIA — PRODUCTION DEPARTMENT');
+        $sheet->setCellValue('A2', 'REKAPITULASI RIWAYAT LAPORAN KERUSAKAN & PENGGANTIAN PART TOOLING');
+        $sheet->mergeCells('A1:O1');
+        $sheet->mergeCells('A2:O2');
+        $sheet->getStyle('A1')->getFont()->setBold(true)->setSize(12);
+        $sheet->getStyle('A2')->getFont()->setBold(true)->setSize(11);
+
+        // Keterangan Filter Aktif
+        $selectedTool = $toolId
+            ? ToolsInventory::query()->find($toolId)?->tools_name_yes
+            : null;
+
+        $filterInfo = sprintf(
+            'Periode: %s s/d %s | Shift: %s | Item: %s | Operator: %s | Pencarian: %s | Dicetak: %s',
+            $filters['date_from'] ?? 'Semua',
+            $filters['date_to'] ?? 'Semua',
+            $filters['shift'] ?? 'Semua',
+            $selectedTool ?? 'Semua Item',
+            $filters['operator'] ?? 'Semua',
+            $filters['search'] ?? '—',
+            now()->format('d/m/Y H:i'),
+        );
+        $sheet->setCellValue('A3', $filterInfo);
+        $sheet->mergeCells('A3:O3');
+        $sheet->getStyle('A3')->getFont()->setItalic(true)->setSize(9)->getColor()->setRGB('475569');
+
+        // Header Tabel (Baris 5)
+        $headerRow = 5;
+        $headers = [
+            'No',
+            'No. Laporan',
+            'Waktu Laporan',
+            'Item Tooling (Tools Name YES)',
+            'Mesin',
+            'Lokasi Rak',
+            'Operator',
+            'Shift',
+            'Alasan Kerusakan',
+            'Tindakan',
+            'Qty (pcs)',
+            'Shot Count',
+            'Stok Awal (pcs)',
+            'Stok Akhir (pcs)',
+            'Catatan',
+        ];
+
+        foreach ($headers as $index => $heading) {
+            $col = Coordinate::stringFromColumnIndex($index + 1);
+            $sheet->setCellValue("{$col}{$headerRow}", $heading);
+        }
+
+        $sheet->getStyle("A{$headerRow}:O{$headerRow}")->applyFromArray([
+            'font' => [
+                'bold' => true,
+                'color' => ['rgb' => 'FFFFFF'],
+                'size' => 10,
+            ],
+            'fill' => [
+                'fillType' => Fill::FILL_SOLID,
+                'startColor' => ['rgb' => '1E293B'],
+            ],
+            'alignment' => [
+                'horizontal' => Alignment::HORIZONTAL_CENTER,
+                'vertical' => Alignment::VERTICAL_CENTER,
+            ],
+        ]);
+        $sheet->getRowDimension($headerRow)->setRowHeight(24);
+
+        // Isi Data Laporan Kerusakan
+        $row = $headerRow + 1;
+        $totalQty = 0;
+
+        foreach ($reports as $idx => $report) {
+            $qty = (int) ($report->qty_replaced ?? 0);
+            $totalQty += $qty;
+
+            $reasonLabel = $this->resolveEnumLabel($report->damage_reason);
+            $actionLabel = $this->resolveEnumLabel($report->action);
+
+            $sheet->setCellValue("A{$row}", $idx + 1);
+            $sheet->setCellValue("B{$row}", $report->report_no ?? sprintf('DR-%06d', $report->id));
+            $sheet->setCellValue("C{$row}", ($report->reported_at ?? $report->created_at)?->format('d/m/Y H:i') ?? '—');
+            $sheet->setCellValue("D{$row}", $report->tool?->tools_name_yes ?? '—');
+            $sheet->setCellValue("E{$row}", $report->tool?->machine_name ?? '—');
+            $sheet->setCellValue("F{$row}", $report->tool?->rack_location ?? '—');
+            $sheet->setCellValue("G{$row}", $report->operator_name ?? '—');
+            $sheet->setCellValue("H{$row}", $report->shift ?? '—');
+            $sheet->setCellValue("I{$row}", $reasonLabel);
+            $sheet->setCellValue("J{$row}", $actionLabel);
+            $sheet->setCellValue("K{$row}", $qty);
+            $sheet->setCellValue("L{$row}", $report->actual_shot_count !== null ? (int) $report->actual_shot_count : 'Menunggu');
+            $sheet->setCellValue("M{$row}", $report->stock_before !== null ? (int) $report->stock_before : '—');
+            $sheet->setCellValue("N{$row}", $report->stock_after !== null ? (int) $report->stock_after : '—');
+            $sheet->setCellValue("O{$row}", $report->notes ?: '—');
+
+            $row++;
+        }
+
+        // Baris Total Rekapitulasi
+        $lastDataRow = $row - 1;
+        $sheet->setCellValue("A{$row}", 'TOTAL REKAPITULASI ('.$reports->count().' LAPORAN)');
+        $sheet->mergeCells("A{$row}:J{$row}");
+        $sheet->setCellValue("K{$row}", $totalQty);
+
+        $sheet->getStyle("A{$row}:O{$row}")->applyFromArray([
+            'font' => [
+                'bold' => true,
+                'size' => 10,
+            ],
+            'fill' => [
+                'fillType' => Fill::FILL_SOLID,
+                'startColor' => ['rgb' => 'F1F5F9'],
+            ],
+        ]);
+
+        // Format Angka & Alignment
+        if ($lastDataRow >= $headerRow + 1) {
+            $sheet->getStyle('A'.($headerRow + 1).":C{$lastDataRow}")
+                ->getAlignment()
+                ->setHorizontal(Alignment::HORIZONTAL_CENTER);
+            $sheet->getStyle('K'.($headerRow + 1).":N{$row}")
+                ->getNumberFormat()
+                ->setFormatCode('#,##0');
+        } else {
+            $sheet->getStyle("K{$row}")->getNumberFormat()->setFormatCode('#,##0');
+        }
+
+        // Border seluruh tabel
+        $sheet->getStyle("A{$headerRow}:O{$row}")->applyFromArray([
+            'borders' => [
+                'allBorders' => [
+                    'borderStyle' => Border::BORDER_THIN,
+                    'color' => ['rgb' => 'CBD5E1'],
+                ],
+            ],
+        ]);
+
+        // Lebar kolom otomatis
+        foreach (range(1, count($headers)) as $colIdx) {
+            $colLetter = Coordinate::stringFromColumnIndex($colIdx);
+            $sheet->getColumnDimension($colLetter)->setAutoSize(true);
+        }
+
+        $filename = sprintf('rekapitulasi-riwayat-kerusakan-%s.xlsx', now()->format('Y-m-d'));
+
+        return response()->streamDownload(function () use ($spreadsheet): void {
+            $writer = new Xlsx($spreadsheet);
+            $writer->save('php://output');
+        }, $filename, [
+            'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
         ]);
     }
 
@@ -169,6 +366,23 @@ class DamageReportController extends Controller
     {
         $user = $request->user();
         abort_unless($user->isAdmin() || $report->user_id === $user->id, 403, 'Laporan ini bukan milik akun Anda.');
+    }
+
+    private function resolveEnumLabel(mixed $value): string
+    {
+        if ($value === null) {
+            return '—';
+        }
+
+        if (is_object($value) && method_exists($value, 'label')) {
+            return (string) $value->label();
+        }
+
+        if ($value instanceof BackedEnum) {
+            return (string) $value->value;
+        }
+
+        return (string) $value ?: '—';
     }
 
     /**
