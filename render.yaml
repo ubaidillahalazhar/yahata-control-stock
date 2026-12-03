@@ -1,0 +1,66 @@
+# Blueprint Render — hosting SEMENTARA untuk uji coba PIC (lihat docs/DEPLOY.md).
+# Database TIDAK di Render (Postgres gratis Render dihapus setelah 30+14 hari) → pakai Neon.
+# Nilai bertanda `sync: false` = RAHASIA → diisi manual di dashboard Render, tidak pernah di git.
+services:
+  - type: web
+    name: yahata-control-stock
+    runtime: docker
+    plan: free
+    region: singapore
+    branch: main
+    healthCheckPath: /up
+    autoDeploy: true
+    envVars:
+      # --- Aplikasi ---
+      - key: APP_NAME
+        value: Yahata Control Stock
+      - key: APP_ENV
+        value: production
+      - key: APP_DEBUG
+        value: "false"
+      - key: APP_KEY            # php artisan key:generate --show
+        sync: false
+      - key: APP_URL            # mis. https://yahata-control-stock.onrender.com (nanti: subdomain PT)
+        sync: false
+      - key: APP_TIMEZONE
+        value: Asia/Jakarta
+      - key: APP_LOCALE
+        value: id
+      - key: LOG_CHANNEL
+        value: stderr
+      - key: LOG_LEVEL
+        value: info
+
+      # --- Database Neon ---
+      - key: DB_CONNECTION
+        value: pgsql
+      - key: DB_URL             # connection string Neon DIRECT (tanpa "-pooler"), diakhiri ?sslmode=require
+        sync: false
+
+      # --- Sesi & cache di database (disk Render gratis tidak permanen) ---
+      - key: SESSION_DRIVER
+        value: database
+      - key: SESSION_LIFETIME
+        value: "720"
+      - key: SESSION_SECURE_COOKIE
+        value: "true"
+      - key: CACHE_STORE
+        value: database
+      - key: QUEUE_CONNECTION
+        value: sync
+
+      # --- Jaringan kantor ---
+      - key: TRUSTED_PROXIES    # Render = proxy → baca IP asli dari X-Forwarded-For
+        value: "*"
+      - key: OFFICE_IP_RESTRICTION
+        value: "true"
+      - key: OFFICE_ALLOWED_IPS # IP publik kantor (koma untuk lebih dari satu)
+        value: 103.75.54.228
+
+      # --- Superapps ---
+      - key: SSO_SECRET         # dari/ke tim Superapps lewat pesan pribadi, min. 32 karakter
+        sync: false
+      - key: SUPERAPPS_API_KEY  # kunci "jendela" dashboard, min. 32 karakter, beda dari SSO_SECRET
+        sync: false
+      - key: SUPERAPPS_ALLOWED_IPS # IP server Superapps (kosong = belum dibatasi)
+        sync: false

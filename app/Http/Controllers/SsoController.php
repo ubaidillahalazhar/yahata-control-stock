@@ -1,0 +1,80 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Enums\UserStatus;
+use App\Models\User;
+use App\Support\SsoTicket;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Log;
+use Inertia\Inertia;
+use Inertia\Response;
+
+/**
+ * "Pintu" Superapps: karyawan klik card di Superapps → /sso#tiket=... → langsung masuk.
+ *
+ * Superapps menentukan BOLEH masuk; sistem ini tetap menentukan JADI APA (role) lewat akun
+ * lokal yang NIK-nya sama. NIK tak terdaftar / akun tidak aktif ditolak, tanpa membuat akun baru.
+ */
+class SsoController extends Controller
+{
+    /** Halaman /sso: membaca tiket dari #hash (tidak pernah terkirim ke server/log), lalu POST. */
+    public function show(): Response
+    {
+        return Inertia::render('Auth/Sso');
+    }
+
+    public function store(Request $request): RedirectResponse
+    {
+        $tiket = trim((string) $request->input('tiket', ''));
+
+        if ($tiket === '' || strlen($tiket) > 500) {
+            return $this->reject('Tiket masuk tidak ditemukan. Buka lagi dari Superapps.');
+        }
+
+        if (! SsoTicket::isConfigured()) {
+            Log::error('SSO Superapps dipanggil tetapi SSO_SECRET belum diisi / kurang dari 32 karakter.');
+
+            return $this->reject('Masuk lewat Superapps belum diaktifkan di sistem ini. Silakan login biasa atau hubungi admin.');
+        }
+
+        $nik = SsoTicket::nik($tiket);
+
+        if ($nik === null) {
+            Log::warning('SSO Superapps: tiket ditolak', ['ip' => $request->ip()]);
+
+            return $this->reject('Tiket masuk tidak sah, kedaluwarsa, atau sudah dipakai. Buka lagi dari Superapps.');
+        }
+
+        $user = User::query()->where('nik', $nik)->where('status', UserStatus::Active)->first();
+
+        if (! $user) {
+            Log::warning('SSO Superapps: NIK tidak terdaftar / tidak aktif', ['nik' => $nik, 'ip' => $request->ip()]);
+
+            return $this->reject("NIK {$nik} belum terdaftar atau akunnya tidak aktif di sistem ini. Hubungi admin.");
+        }
+
+        // PC bersama: sesi milik orang lain diputus dulu agar tidak tercampur.
+        if (Auth::check()) {
+            Auth::logout();
+            $request->session()->invalidate();
+        }
+
+        Auth::login($user);
+        $request->session()->regenerate();
+
+        Log::info('SSO Superapps: login berhasil', ['user_id' => $user->id, 'nik' => $nik]);
+
+        return redirect()->to($user->homeUrl())
+            ->with('success', sprintf('Halo %s, Anda masuk lewat Superapps.', $user->name));
+    }
+
+    private function reject(string $message): RedirectResponse
+    {
+        return Auth::check()
+            ? redirect()->to(Auth::user()->homeUrl())->with('error', $message)
+            : to_route('login')->with('error', $message);
+    }
+}

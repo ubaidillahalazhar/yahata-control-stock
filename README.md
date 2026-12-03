@@ -95,7 +95,9 @@ Import master juga bisa dari terminal:
 | Audit Log | `/audit-log` | Filter otomatis (tanggal, jenis, PIC, item), ringkasan per jenis, export Excel |
 | Pengaturan Akun | `/accounts` | Kelola akun Admin & PIC, persetujuan registrasi |
 | Notifikasi admin | lonceng di header | Registrasi PIC baru, laporan kerusakan, count tertunda > 24 jam, selisih perlu ditinjau. Polling ±10 dtk (tab aktif) / 60 dtk (tab di belakang) |
-| REST API | `/api/v1/tools`, `/api/v1/tools/summary`, `/api/v1/tools/{id}` | Read-only, memakai `ToolingResource` yang sama |
+| REST API | `/api/v1/tools`, `/api/v1/tools/summary`, `/api/v1/tools/{id}` | Read-only, memakai `ToolingResource` yang sama. **Wajib kunci** `X-Superapps-Key` |
+| Superapps — pintu | `/sso#tiket=...` | SSO dari Superapps YFI, akun dicocokkan lewat `users.nik` (lihat `docs/SUPERAPPS.md`). Nonaktif selama `SSO_SECRET` kosong |
+| Superapps — jendela | `/api/v1/superapps/dashboard` | Angka ringkasan dashboard untuk Superapps (kunci API + filter IP + throttle). Nonaktif (503) selama `SUPERAPPS_API_KEY` kosong |
 
 ---
 
@@ -201,8 +203,10 @@ app/
 ├── Exports/               ControlStockExport, MasterToolingTemplateExport, StockOpnameTemplateExport (+Sheets/), AuditLogExport
 ├── Http/
 │   ├── Controllers/       Auth, Account, Dashboard, Tool, ToolStation, ToolUsage, UsageImport, StockTransaction,
-│   │                      DamageReport, ExcelSync, StockOpname, ImportIssue, AuditLog, QrLabel, Notification, Api/ToolingApi
-│   ├── Middleware/        HandleInertiaRequests, EnsureAccountIsUsable, EnsureUserIsAdmin
+│   │                      DamageReport, ExcelSync, StockOpname, ImportIssue, AuditLog, QrLabel, Notification, Sso,
+│   │                      Api/ToolingApi, Api/SuperappsDashboard
+│   ├── Middleware/        HandleInertiaRequests, EnsureAccountIsUsable, EnsureUserIsAdmin,
+│   │                      RestrictToOfficeNetwork, AuthenticateSuperapps
 │   ├── Requests/          Form Request + pesan validasi Bahasa Indonesia
 │   └── Resources/         ToolingResource, StockTransactionResource, DamageReportResource, ToolUsageLogResource
 ├── Imports/               ControlStockSheetImport, ToolingMasterImport, MachineResultImport, StockOpnameImport (+Sheet)
@@ -211,7 +215,7 @@ app/
 ├── Notifications/         AdminAlert, PicRegistered, DamageReportSubmitted, DamageReportNeedsReview, DamageCountOverdue
 └── Services/              ToolingCalculatorService, StockMutationService, DamageReportService, ShotCountService,
                            ToolLifeService, ToolStationService, UsageImportService, UsageAnomalyService,
-                           ToolingMasterSyncService, StockOpnameService
+                           ToolingMasterSyncService, StockOpnameService, DashboardSummaryService
 database/migrations/       tools_inventory, damage_reports, stock_transactions, users (role/status/PIN),
                            tool_usage_logs, tool_import_issues, notifications, usage_import_batches, tool_stations
 database/seeders/          DatabaseSeeder (contoh master), AdminUserSeeder, data/yahata_tools.xlsx
@@ -229,13 +233,57 @@ tests/                     Unit (rumus vs Excel), Feature (stok, akun, notifikas
 ## 9. Testing
 
 ```bash
-php artisan test        # memakai SQLite in-memory (lihat phpunit.xml); test feature otomatis login sebagai admin
+php vendor/bin/phpunit  # memakai SQLite in-memory (lihat phpunit.xml); test feature otomatis login sebagai admin
 ```
 
-## 10. Rencana berikutnya
+## 10. Deploy, jaringan kantor & Superapps
+
+Panduan langkah demi langkah: **[`docs/DEPLOY.md`](docs/DEPLOY.md)**.
+Spesifikasi untuk tim Superapps: **[`docs/SUPERAPPS.md`](docs/SUPERAPPS.md)**.
+
+Hosting **sementara** (sampai PT membeli domain): Render (Docker, gratis) + Neon (PostgreSQL, gratis),
+backup harian lewat GitHub Actions (`.github/workflows/db-backup.yml`, simpan 90 hari).
+
+| File | Fungsi |
+|------|--------|
+| `Dockerfile`, `docker/start.sh` | Image server: build React → PHP 8.3 + Apache; saat start: cache config, `migrate`, Apache |
+| `render.yaml` | Blueprint Render (variabel non-rahasia; rahasia diisi di dashboard) |
+| `config/office.php`, `RestrictToOfficeNetwork` | Hanya IP jaringan kantor yang boleh membuka halaman web |
+| `config/services.php` | `SSO_SECRET`, `SUPERAPPS_API_KEY`, `SUPERAPPS_ALLOWED_IPS` |
+
+Variabel `.env` baru:
+
+```dotenv
+# Jaringan kantor (default mati agar development tidak terkunci)
+OFFICE_IP_RESTRICTION=false        # server: true. Darurat (semua terkunci): false
+OFFICE_ALLOWED_IPS=103.75.54.228   # IP publik kantor; koma untuk >1; CIDR didukung
+TRUSTED_PROXIES=                   # di belakang proxy (Render): *
+
+# Superapps
+SSO_SECRET=                        # min. 32 karakter; dev ≠ produksi; jangan di git
+SUPERAPPS_API_KEY=                 # min. 32 karakter; beda dari SSO_SECRET
+SUPERAPPS_ALLOWED_IPS=             # IP server Superapps (kosong = belum dibatasi)
+
+# Hosting: sesi & cache di database (disk Render gratis tidak permanen)
+SESSION_DRIVER=database
+CACHE_STORE=database
+```
+
+Perintah baru:
+
+```bash
+php artisan admin:create --name="Nama" --email=admin@yahata.co.id --nik=90011   # admin aman (password tersembunyi)
+php artisan sso:tiket 90011                                                     # uji SSO tanpa Superapps
+```
+
+> `AdminUserSeeder` berisi password contoh — **hanya untuk laptop development**, jangan dijalankan ke server online.
+
+## 11. Rencana berikutnya
 
 - Fase 3: UX PC station ruang tooling (scanner USB, layar setelah kirim laporan, auto-logout saat idle).
 - Fase 4: input count dari HP (kamera + HTTPS).
-- Fase 5: SSO Superapps YFI untuk admin (berdasarkan NIK).
+- Fase 5: aplikasi Superapps YFI (proyek terpisah) — sisi tooling (SSO `/sso` + API ringkasan) sudah siap, tinggal mengisi kunci.
 - Ditunda: aturan life untuk Regrind/Repair, ORDER berdasarkan lead time, peringatan mesin yang belum diimport, tampilan per mesin.
-- Session/cache memakai driver `file`; untuk banyak pengguna bersamaan bisa diganti `database`/`redis`.
+- Enkripsi file backup database dengan kata sandi.
+- IP statis dari ISP kantor + domain/subdomain PT untuk produksi (lihat `docs/DEPLOY.md` Tahap 9).
+- Isi `SUPERAPPS_ALLOWED_IPS` setelah tim Superapps memberi IP servernya.
