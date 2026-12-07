@@ -55,7 +55,7 @@ services:
       - key: OFFICE_IP_RESTRICTION
         value: "true"
       - key: OFFICE_ALLOWED_IPS # IP publik kantor (koma untuk lebih dari satu)
-        value: 103.75.54.228
+        value: 103.75.54.228,180.252.136.79
       - key: OFFICE_CLIENT_IP_HEADER # Render ada di belakang Cloudflare → IP asli pengunjung
         value: CF-Connecting-IP
 
