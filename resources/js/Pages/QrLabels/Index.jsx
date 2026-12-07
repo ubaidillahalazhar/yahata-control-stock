@@ -1,9 +1,10 @@
-import { usePage } from '@inertiajs/react';
+import { Head, usePage } from '@inertiajs/react';
 import { Layers, Printer, QrCode, Search, TriangleAlert } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { useMemo, useState } from 'react';
 import { Button, Card, EmptyState, Input, Select, cn } from '@/Components/ui';
 import AppLayout from '@/Layouts/AppLayout';
+import PicLayout from '@/Layouts/PicLayout';
 import { damageFormUrl, resolveQrBase } from '@/lib/urls';
 
 const MODES = [
@@ -12,7 +13,8 @@ const MODES = [
 ];
 
 export default function Index({ tools, groups }) {
-    const { app } = usePage().props;
+    const { app, auth } = usePage().props;
+    const isAdmin = Boolean(auth?.user?.is_admin);
     const [mode, setMode] = useState('item');
     const [rack, setRack] = useState('ALL');
     const [machine, setMachine] = useState('ALL');
@@ -54,19 +56,17 @@ export default function Index({ tools, groups }) {
 
     const count = mode === 'item' ? filteredTools.length : filteredGroups.length;
 
-    return (
-        <AppLayout
-            title="Label QR Code"
-            subtitle="Tempel di mesin / rak. Scan → form laporan kerusakan langsung terisi itemnya."
-            actions={
-                <Button size="sm" onClick={() => window.print()} disabled={count === 0}>
-                    <Printer className="size-4" /> Cetak {count} Label
-                </Button>
-            }
-        >
+    const printAction = (
+        <Button size="sm" onClick={() => window.print()} disabled={count === 0} className="min-h-10 sm:min-h-0">
+            <Printer className="size-4" /> Cetak {count} Label
+        </Button>
+    );
+
+    const content = (
+        <>
             <Card className="mb-5 print:hidden">
-                <div className="flex flex-col gap-3 p-4 lg:flex-row lg:items-center">
-                    <div className="inline-flex rounded-md border border-slate-300 bg-slate-50 p-0.5">
+                <div className="flex flex-col gap-3 p-3.5 sm:p-4 lg:flex-row lg:items-center">
+                    <div className="grid grid-cols-2 rounded-md border border-slate-300 bg-slate-50 p-0.5 sm:inline-flex">
                         {MODES.map(({ value, label, icon: Icon }) => (
                             <button
                                 key={value}
@@ -74,18 +74,18 @@ export default function Index({ tools, groups }) {
                                 onClick={() => setMode(value)}
                                 aria-pressed={mode === value}
                                 className={cn(
-                                    'inline-flex items-center gap-1.5 rounded px-3 py-1.5 text-xs font-bold',
+                                    'inline-flex min-h-9.5 items-center justify-center gap-1.5 rounded px-3 py-1.5 text-xs font-bold sm:min-h-0',
                                     mode === value ? 'bg-slate-800 text-white' : 'text-slate-600 hover:bg-white',
                                 )}
                             >
-                                <Icon className="size-4" /> {label}
+                                <Icon className="size-4 shrink-0" /> <span>{label}</span>
                             </button>
                         ))}
                     </div>
                     <Select
                         value={machine}
                         onChange={(event) => setMachine(event.target.value)}
-                        className="h-9 lg:w-56"
+                        className="h-10 text-base md:h-9 md:text-sm lg:w-56"
                     >
                         <option value="ALL">Semua Mesin</option>
                         {machines.map((item) => (
@@ -94,7 +94,11 @@ export default function Index({ tools, groups }) {
                             </option>
                         ))}
                     </Select>
-                    <Select value={rack} onChange={(event) => setRack(event.target.value)} className="h-9 lg:w-40">
+                    <Select
+                        value={rack}
+                        onChange={(event) => setRack(event.target.value)}
+                        className="h-10 text-base md:h-9 md:text-sm lg:w-40"
+                    >
                         <option value="ALL">Semua Rak</option>
                         {racks.map((item) => (
                             <option key={item} value={item}>
@@ -110,7 +114,7 @@ export default function Index({ tools, groups }) {
                                 value={query}
                                 onChange={(event) => setQuery(event.target.value)}
                                 placeholder="Cari Tools Name YES / part no…"
-                                className="h-9 pl-9"
+                                className="h-10 pl-9 text-base md:h-9 md:text-sm"
                             />
                         </div>
                     )}
@@ -164,7 +168,37 @@ export default function Index({ tools, groups }) {
                           ))}
                 </div>
             )}
-        </AppLayout>
+        </>
+    );
+
+    if (isAdmin) {
+        return (
+            <AppLayout
+                title="Label QR Code"
+                subtitle="Tempel di mesin / rak. Scan → form laporan kerusakan langsung terisi itemnya."
+                actions={printAction}
+            >
+                {content}
+            </AppLayout>
+        );
+    }
+
+    return (
+        <PicLayout showMenuButton>
+            <Head title="Label QR Code" />
+            <div className="mb-5 flex flex-wrap items-center justify-between gap-3 print:hidden">
+                <div>
+                    <h1 className="text-lg font-extrabold tracking-tight text-slate-900 sm:text-xl">
+                        Label QR Code Tooling
+                    </h1>
+                    <p className="text-xs text-slate-500 sm:text-sm">
+                        Scan label QR pada mesin atau rak untuk langsung membuka form kerusakan.
+                    </p>
+                </div>
+                {printAction}
+            </div>
+            {content}
+        </PicLayout>
     );
 }
 
@@ -181,7 +215,7 @@ function Label({ url, caption, title, lines, large = false }) {
                 <p className="mb-1 text-[10px] font-bold text-blue-700 uppercase">{caption}</p>
                 <p
                     className={cn(
-                        'font-mono leading-tight font-extrabold break-words text-slate-900',
+                        'font-mono leading-tight font-extrabold wrap-break-word text-slate-900',
                         large ? 'text-lg' : 'text-sm',
                     )}
                 >

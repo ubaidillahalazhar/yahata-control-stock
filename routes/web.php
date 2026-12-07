@@ -38,9 +38,12 @@ Route::middleware(['auth', 'account.usable'])->group(function () {
     Route::get('/account/pin', [AuthController::class, 'editPin'])->name('account.pin.edit');
     Route::put('/account/pin', [AuthController::class, 'updatePin'])->name('account.pin.update');
 
-    // Portal Menu Utama PIC (Layout 2x2 Grid) & Halaman Cek Stok Tooling
+    // Portal Menu Utama PIC (Layout 2x2 Grid)
     Route::get('/pic/dashboard', fn () => Inertia::render('Pic/Dashboard'))->name('pic.dashboard');
     Route::get('/pic/tools', [ToolController::class, 'picIndex'])->name('pic.tools');
+
+    // Label QR Code Tooling — dapat diakses oleh Admin & PIC
+    Route::get('/qr-labels', QrLabelController::class)->name('qr-labels.index');
 
     // Module 3 — QR Damage & Part Replacement Form + History (PIC hanya melihat laporannya sendiri)
     Route::get('/damage-reports', [DamageReportController::class, 'index'])->name('damage-reports.index');
@@ -109,8 +112,6 @@ Route::middleware(['auth', 'account.usable'])->group(function () {
         Route::get('/transactions/{stockTransaction}', [StockTransactionController::class, 'show'])
             ->whereNumber('stockTransaction')
             ->name('transactions.show');
-
-        Route::get('/qr-labels', QrLabelController::class)->name('qr-labels.index');
 
         // Module 5 — Audit Log History
         Route::get('/audit-log', [AuditLogController::class, 'index'])->name('audit-log.index');
