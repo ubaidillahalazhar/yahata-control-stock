@@ -84,17 +84,21 @@ export default function Index({ reports, filters, reasons, actions, attention = 
     }, [form]);
 
     const headerActions = (
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
             <a
                 href={exportUrl}
-                className="inline-flex items-center gap-2 rounded-lg border border-emerald-600 bg-emerald-50 px-3.5 py-2 text-sm font-semibold text-emerald-800 shadow-2xs transition hover:bg-emerald-600 hover:text-white"
+                className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg border border-emerald-600 bg-emerald-50 px-3.5 py-2 text-sm font-semibold text-emerald-800 shadow-2xs transition hover:bg-emerald-600 hover:text-white sm:min-h-0 sm:w-auto"
             >
-                <FileSpreadsheet className="size-4" />
-                Download Riwayat Kerusakan
+                <FileSpreadsheet className="size-4 shrink-0" />
+                <span>Download Riwayat Kerusakan</span>
             </a>
-            <Button as={Link} href="/damage-reports/create">
-                <ScanLine className="size-4" />
-                Form Kerusakan
+            <Button
+                as={Link}
+                href="/damage-reports/create"
+                className="min-h-11 w-full justify-center sm:min-h-0 sm:w-auto"
+            >
+                <ScanLine className="size-4 shrink-0" />
+                <span>Form Kerusakan</span>
             </Button>
         </div>
     );
@@ -114,16 +118,30 @@ export default function Index({ reports, filters, reasons, actions, attention = 
             <Card className="overflow-visible">
                 <form
                     onSubmit={submit}
-                    className="grid gap-3 border-b border-slate-200 p-4 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-8"
+                    className="grid gap-3 border-b border-slate-200 p-3.5 sm:grid-cols-2 sm:p-4 lg:grid-cols-4 xl:grid-cols-8"
                 >
                     <Field label="Dari">
-                        <Input type="date" value={form.date_from} onChange={setAndApply('date_from')} />
+                        <Input
+                            type="date"
+                            value={form.date_from}
+                            onChange={setAndApply('date_from')}
+                            className="text-base md:text-sm"
+                        />
                     </Field>
                     <Field label="Sampai">
-                        <Input type="date" value={form.date_to} onChange={setAndApply('date_to')} />
+                        <Input
+                            type="date"
+                            value={form.date_to}
+                            onChange={setAndApply('date_to')}
+                            className="text-base md:text-sm"
+                        />
                     </Field>
                     <Field label="Shift">
-                        <Select value={form.shift} onChange={setAndApply('shift')}>
+                        <Select
+                            value={form.shift}
+                            onChange={setAndApply('shift')}
+                            className="text-base md:text-sm"
+                        >
                             <option value="">Semua</option>
                             {[1, 2, 3].map((shift) => (
                                 <option key={shift} value={shift}>
@@ -133,7 +151,11 @@ export default function Index({ reports, filters, reasons, actions, attention = 
                         </Select>
                     </Field>
                     <Field label="Alasan">
-                        <Select value={form.damage_reason} onChange={setAndApply('damage_reason')}>
+                        <Select
+                            value={form.damage_reason}
+                            onChange={setAndApply('damage_reason')}
+                            className="text-base md:text-sm"
+                        >
                             <option value="">Semua</option>
                             {reasons.map((reason) => (
                                 <option key={reason.value} value={reason.value}>
@@ -143,7 +165,11 @@ export default function Index({ reports, filters, reasons, actions, attention = 
                         </Select>
                     </Field>
                     <Field label="Tindakan">
-                        <Select value={form.action} onChange={setAndApply('action')}>
+                        <Select
+                            value={form.action}
+                            onChange={setAndApply('action')}
+                            className="text-base md:text-sm"
+                        >
                             <option value="">Semua</option>
                             {actions.map((action) => (
                                 <option key={action.value} value={action.value}>
@@ -153,9 +179,14 @@ export default function Index({ reports, filters, reasons, actions, attention = 
                         </Select>
                     </Field>
                     <Field label="Operator">
-                        <Input value={form.operator} onChange={setAndDebouncedApply('operator')} placeholder="Nama" />
+                        <Input
+                            value={form.operator}
+                            onChange={setAndDebouncedApply('operator')}
+                            placeholder="Nama"
+                            className="text-base md:text-sm"
+                        />
                     </Field>
-                    <Field label="Cari" className="xl:col-span-2">
+                    <Field label="Cari" className="sm:col-span-2 lg:col-span-2 xl:col-span-2">
                         <ToolSearchCombobox
                             tools={tools}
                             selectedToolId={form.tool_id}
@@ -190,17 +221,35 @@ export default function Index({ reports, filters, reasons, actions, attention = 
                         />
                     </Field>
                     <div className="flex flex-wrap items-center gap-2 sm:col-span-2 lg:col-span-4 xl:col-span-8">
-                        <Button type="button" variant="ghost" size="sm" onClick={reset}>
+                        <Button type="button" variant="ghost" size="sm" onClick={reset} className="min-h-9.5 sm:min-h-0">
                             <X className="size-4" /> Reset
                         </Button>
-                        <span className="mx-1 h-5 w-px bg-slate-200" />
-                        <Button type="button" variant="outline" size="xs" onClick={() => quickRange(0)}>
+                        <span className="mx-0.5 h-5 w-px bg-slate-200" />
+                        <Button
+                            type="button"
+                            variant="outline"
+                            size="xs"
+                            onClick={() => quickRange(0)}
+                            className="min-h-9 px-3 sm:min-h-0 sm:px-2.5"
+                        >
                             Hari ini
                         </Button>
-                        <Button type="button" variant="outline" size="xs" onClick={() => quickRange(6)}>
+                        <Button
+                            type="button"
+                            variant="outline"
+                            size="xs"
+                            onClick={() => quickRange(6)}
+                            className="min-h-9 px-3 sm:min-h-0 sm:px-2.5"
+                        >
                             7 hari
                         </Button>
-                        <Button type="button" variant="outline" size="xs" onClick={() => quickRange(29)}>
+                        <Button
+                            type="button"
+                            variant="outline"
+                            size="xs"
+                            onClick={() => quickRange(29)}
+                            className="min-h-9 px-3 sm:min-h-0 sm:px-2.5"
+                        >
                             30 hari
                         </Button>
                     </div>
@@ -213,69 +262,171 @@ export default function Index({ reports, filters, reasons, actions, attention = 
                         description="Laporan dari form QR akan muncul di sini."
                     />
                 ) : (
-                    <div className="overflow-x-auto">
-                        <table className="w-full min-w-275 text-sm">
-                            <thead className="bg-slate-800 text-[11px] font-bold tracking-wide text-white uppercase">
-                                <tr>
-                                    <th className="px-3 py-2.5 text-left">No. Laporan</th>
-                                    <th className="px-3 py-2.5 text-left">Waktu</th>
-                                    <th className="px-3 py-2.5 text-left">Item Tooling</th>
-                                    <th className="px-3 py-2.5 text-left">Operator</th>
-                                    <th className="px-3 py-2.5 text-left">Alasan</th>
-                                    <th className="px-3 py-2.5 text-left">Tindakan</th>
-                                    <th className="px-3 py-2.5 text-right">Qty</th>
-                                    <th className="px-3 py-2.5 text-right">Shot Count</th>
-                                    <th className="px-3 py-2.5 text-right">Stok</th>
-                                    <th className="px-3 py-2.5 text-center">Slip</th>
-                                </tr>
-                            </thead>
-                            <tbody className="divide-y divide-slate-100">
-                                {reports.data.map((report) => (
-                                    <tr key={report.id} className="hover:bg-blue-50/60">
-                                        <td className="px-3 py-2">
+                    <>
+                        {/* 1. TAMPILAN PC / TABLET BESAR (md ke atas) */}
+                        <div className="hidden overflow-x-auto md:block">
+                            <table className="w-full min-w-275 text-sm">
+                                <thead className="bg-slate-800 text-[11px] font-bold tracking-wide text-white uppercase">
+                                    <tr>
+                                        <th className="px-3 py-2.5 text-left">No. Laporan</th>
+                                        <th className="px-3 py-2.5 text-left">Waktu</th>
+                                        <th className="px-3 py-2.5 text-left">Item Tooling</th>
+                                        <th className="px-3 py-2.5 text-left">Operator</th>
+                                        <th className="px-3 py-2.5 text-left">Alasan</th>
+                                        <th className="px-3 py-2.5 text-left">Tindakan</th>
+                                        <th className="px-3 py-2.5 text-right">Qty</th>
+                                        <th className="px-3 py-2.5 text-right">Shot Count</th>
+                                        <th className="px-3 py-2.5 text-right">Stok</th>
+                                        <th className="px-3 py-2.5 text-center">Slip</th>
+                                    </tr>
+                                </thead>
+                                <tbody className="divide-y divide-slate-100">
+                                    {reports.data.map((report) => (
+                                        <tr key={report.id} className="hover:bg-blue-50/60">
+                                            <td className="px-3 py-2">
+                                                <Link
+                                                    href={`/damage-reports/${report.id}`}
+                                                    className="font-mono text-xs font-bold text-blue-700 hover:underline"
+                                                >
+                                                    {report.report_no}
+                                                </Link>
+                                            </td>
+                                            <td className="px-3 py-2 whitespace-nowrap text-slate-600">
+                                                {report.reported_at_display}
+                                            </td>
+                                            <td className="px-3 py-2">
+                                                {report.tool ? (
+                                                    <>
+                                                        {isAdmin ? (
+                                                            <Link
+                                                                href={`/tools/${report.tool.id}`}
+                                                                className="font-mono text-[13px] font-bold hover:text-blue-700"
+                                                            >
+                                                                {report.tool.tools_name_yes}
+                                                            </Link>
+                                                        ) : (
+                                                            <span className="font-mono text-[13px] font-bold">
+                                                                {report.tool.tools_name_yes}
+                                                            </span>
+                                                        )}
+                                                        <p className="text-xs text-slate-500">
+                                                            {report.tool.machine_name} · Rak{' '}
+                                                            {report.tool.rack_location ?? '—'}
+                                                        </p>
+                                                    </>
+                                                ) : (
+                                                    '—'
+                                                )}
+                                            </td>
+                                            <td className="px-3 py-2">
+                                                <p className="font-semibold">{report.operator_name}</p>
+                                                <p className="text-xs text-slate-500">Shift {report.shift}</p>
+                                            </td>
+                                            <td className="px-3 py-2">{report.damage_reason_label}</td>
+                                            <td className="px-3 py-2">
+                                                <span
+                                                    className={cn(
+                                                        'rounded px-1.5 py-0.5 text-[11px] font-bold',
+                                                        report.cuts_stock
+                                                            ? 'bg-red-50 text-red-700'
+                                                            : 'bg-blue-50 text-blue-700',
+                                                    )}
+                                                >
+                                                    {report.cuts_stock ? 'REPLACE NEW' : 'REGRIND / REPAIR'}
+                                                </span>
+                                                {report.station_codes?.length > 1 && (
+                                                    <p className="mt-0.5 text-[11px] font-semibold text-slate-600">
+                                                        Station {report.station_codes.join(', ')}
+                                                    </p>
+                                                )}
+                                            </td>
+                                            <td className="px-3 py-2 text-right font-bold tabular-nums">
+                                                {formatInt(report.qty_replaced)}
+                                            </td>
+                                            <td className="px-3 py-2 text-right tabular-nums">
+                                                {report.count_pending ? (
+                                                    <Link
+                                                        href={`/damage-reports/${report.id}`}
+                                                        className={cn(
+                                                            'inline-flex rounded px-1.5 py-0.5 text-[11px] font-bold whitespace-nowrap ring-1 ring-inset',
+                                                            report.count_overdue
+                                                                ? 'bg-red-50 text-red-700 ring-red-600/30'
+                                                                : 'bg-amber-50 text-amber-800 ring-amber-600/30',
+                                                        )}
+                                                        title="Klik untuk mengisi angka counter"
+                                                    >
+                                                        {report.count_overdue ? 'Count > 24 jam' : 'Menunggu count'}
+                                                    </Link>
+                                                ) : (
+                                                    formatInt(report.actual_shot_count)
+                                                )}
+                                                {report.life_time_usage_pct !== null && (
+                                                    <p className="text-[11px] text-slate-500">
+                                                        {report.life_time_usage_pct}% LT
+                                                    </p>
+                                                )}
+                                                {report.shot_variance !== null && report.shot_variance !== 0 && (
+                                                    <p
+                                                        className={cn(
+                                                            'text-[11px]',
+                                                            report.shot_variance < 0
+                                                                ? 'text-amber-700'
+                                                                : 'text-slate-500',
+                                                        )}
+                                                    >
+                                                        {formatSigned(report.shot_variance)} vs sistem
+                                                    </p>
+                                                )}
+                                                {report.awaiting_review && (
+                                                    <p className="mt-0.5 text-[11px] font-bold text-amber-700">
+                                                        Perlu ditinjau
+                                                    </p>
+                                                )}
+                                            </td>
+                                            <td className="px-3 py-2 text-right whitespace-nowrap tabular-nums">
+                                                {formatInt(report.stock_before)} → <b>{formatInt(report.stock_after)}</b>
+                                            </td>
+                                            <td className="px-3 py-2 text-center">
+                                                <Button
+                                                    as={Link}
+                                                    href={buildUrl(`/damage-reports/${report.id}`, { print: 1 })}
+                                                    variant="outline"
+                                                    size="xs"
+                                                    title="Cetak slip"
+                                                >
+                                                    <Printer className="size-3.5" />
+                                                </Button>
+                                            </td>
+                                        </tr>
+                                    ))}
+                                </tbody>
+                            </table>
+                        </div>
+
+                        {/* 2. TAMPILAN HP (di bawah md) */}
+                        <div className="block space-y-3 bg-slate-50/70 p-3 md:hidden">
+                            {reports.data.map((report) => (
+                                <div
+                                    key={report.id}
+                                    className="space-y-3 rounded-xl border border-slate-200 bg-white p-3.5 shadow-2xs"
+                                >
+                                    {/* Baris Atas: No. Laporan + Waktu + Badge Tindakan */}
+                                    <div className="flex items-start justify-between gap-2">
+                                        <div className="min-w-0">
                                             <Link
                                                 href={`/damage-reports/${report.id}`}
-                                                className="font-mono text-xs font-bold text-blue-700 hover:underline"
+                                                className="font-mono text-xs font-extrabold text-blue-700 hover:underline"
                                             >
                                                 {report.report_no}
                                             </Link>
-                                        </td>
-                                        <td className="px-3 py-2 whitespace-nowrap text-slate-600">
-                                            {report.reported_at_display}
-                                        </td>
-                                        <td className="px-3 py-2">
-                                            {report.tool ? (
-                                                <>
-                                                    {isAdmin ? (
-                                                        <Link
-                                                            href={`/tools/${report.tool.id}`}
-                                                            className="font-mono text-[13px] font-bold hover:text-blue-700"
-                                                        >
-                                                            {report.tool.tools_name_yes}
-                                                        </Link>
-                                                    ) : (
-                                                        <span className="font-mono text-[13px] font-bold">
-                                                            {report.tool.tools_name_yes}
-                                                        </span>
-                                                    )}
-                                                    <p className="text-xs text-slate-500">
-                                                        {report.tool.machine_name} · Rak{' '}
-                                                        {report.tool.rack_location ?? '—'}
-                                                    </p>
-                                                </>
-                                            ) : (
-                                                '—'
-                                            )}
-                                        </td>
-                                        <td className="px-3 py-2">
-                                            <p className="font-semibold">{report.operator_name}</p>
-                                            <p className="text-xs text-slate-500">Shift {report.shift}</p>
-                                        </td>
-                                        <td className="px-3 py-2">{report.damage_reason_label}</td>
-                                        <td className="px-3 py-2">
+                                            <p className="mt-0.5 text-[11px] text-slate-500">
+                                                {report.reported_at_display}
+                                            </p>
+                                        </div>
+                                        <div className="shrink-0 text-right">
                                             <span
                                                 className={cn(
-                                                    'rounded px-1.5 py-0.5 text-[11px] font-bold',
+                                                    'inline-block rounded px-2 py-0.5 text-[10px] font-bold',
                                                     report.cuts_stock
                                                         ? 'bg-red-50 text-red-700'
                                                         : 'bg-blue-50 text-blue-700',
@@ -284,69 +435,128 @@ export default function Index({ reports, filters, reasons, actions, attention = 
                                                 {report.cuts_stock ? 'REPLACE NEW' : 'REGRIND / REPAIR'}
                                             </span>
                                             {report.station_codes?.length > 1 && (
-                                                <p className="mt-0.5 text-[11px] font-semibold text-slate-600">
+                                                <p className="mt-0.5 text-[10px] font-semibold text-slate-600">
                                                     Station {report.station_codes.join(', ')}
                                                 </p>
                                             )}
-                                        </td>
-                                        <td className="px-3 py-2 text-right font-bold tabular-nums">
-                                            {formatInt(report.qty_replaced)}
-                                        </td>
-                                        <td className="px-3 py-2 text-right tabular-nums">
+                                        </div>
+                                    </div>
+
+                                    {/* Identitas Item Tooling */}
+                                    <div className="rounded-lg bg-slate-50 px-3 py-2">
+                                        {report.tool ? (
+                                            <>
+                                                {isAdmin ? (
+                                                    <Link
+                                                        href={`/tools/${report.tool.id}`}
+                                                        className="block font-mono text-sm font-bold text-slate-900 hover:text-blue-700"
+                                                    >
+                                                        {report.tool.tools_name_yes}
+                                                    </Link>
+                                                ) : (
+                                                    <p className="font-mono text-sm font-bold text-slate-900">
+                                                        {report.tool.tools_name_yes}
+                                                    </p>
+                                                )}
+                                                <p className="mt-0.5 text-xs text-slate-500">
+                                                    {report.tool.machine_name} · Rak {report.tool.rack_location ?? '—'}
+                                                </p>
+                                            </>
+                                        ) : (
+                                            <p className="text-xs text-slate-500">Item tooling tidak tersedia</p>
+                                        )}
+                                    </div>
+
+                                    {/* Grid Detail Operator, Alasan, Qty, Stok, Shot Count */}
+                                    <div className="grid grid-cols-2 gap-x-3 gap-y-2 text-xs">
+                                        <div>
+                                            <span className="block text-[11px] text-slate-400">Operator</span>
+                                            <span className="font-semibold text-slate-800">{report.operator_name}</span>
+                                            <span className="block text-[11px] text-slate-500">
+                                                Shift {report.shift}
+                                            </span>
+                                        </div>
+                                        <div>
+                                            <span className="block text-[11px] text-slate-400">Alasan</span>
+                                            <span className="font-medium text-slate-800">
+                                                {report.damage_reason_label}
+                                            </span>
+                                        </div>
+                                        <div>
+                                            <span className="block text-[11px] text-slate-400">Qty &amp; Stok</span>
+                                            <span className="font-bold text-slate-900 tabular-nums">
+                                                {formatInt(report.qty_replaced)} pcs
+                                            </span>
+                                            <span className="block text-[11px] text-slate-500 tabular-nums">
+                                                Stok: {formatInt(report.stock_before)} →{' '}
+                                                <b className="text-slate-700">{formatInt(report.stock_after)}</b>
+                                            </span>
+                                        </div>
+                                        <div>
+                                            <span className="block text-[11px] text-slate-400">Shot Count</span>
                                             {report.count_pending ? (
                                                 <Link
                                                     href={`/damage-reports/${report.id}`}
                                                     className={cn(
-                                                        'inline-flex rounded px-1.5 py-0.5 text-[11px] font-bold whitespace-nowrap ring-1 ring-inset',
+                                                        'mt-0.5 inline-flex rounded px-1.5 py-0.5 text-[11px] font-bold ring-1 ring-inset',
                                                         report.count_overdue
                                                             ? 'bg-red-50 text-red-700 ring-red-600/30'
                                                             : 'bg-amber-50 text-amber-800 ring-amber-600/30',
                                                     )}
-                                                    title="Klik untuk mengisi angka counter"
                                                 >
                                                     {report.count_overdue ? 'Count > 24 jam' : 'Menunggu count'}
                                                 </Link>
                                             ) : (
-                                                formatInt(report.actual_shot_count)
+                                                <span className="font-semibold text-slate-800 tabular-nums">
+                                                    {formatInt(report.actual_shot_count)}
+                                                </span>
                                             )}
                                             {report.life_time_usage_pct !== null && (
-                                                <p className="text-[11px] text-slate-500">
+                                                <span className="block text-[11px] text-slate-500">
                                                     {report.life_time_usage_pct}% LT
-                                                </p>
+                                                </span>
                                             )}
                                             {report.shot_variance !== null && report.shot_variance !== 0 && (
-                                                <p
+                                                <span
                                                     className={cn(
-                                                        'text-[11px]',
-                                                        report.shot_variance < 0 ? 'text-amber-700' : 'text-slate-500',
+                                                        'block text-[11px]',
+                                                        report.shot_variance < 0
+                                                            ? 'text-amber-700'
+                                                            : 'text-slate-500',
                                                     )}
                                                 >
                                                     {formatSigned(report.shot_variance)} vs sistem
-                                                </p>
+                                                </span>
                                             )}
                                             {report.awaiting_review && (
-                                                <p className="mt-0.5 text-[11px] font-bold text-amber-700">Perlu ditinjau</p>
+                                                <span className="block text-[11px] font-bold text-amber-700">
+                                                    Perlu ditinjau
+                                                </span>
                                             )}
-                                        </td>
-                                        <td className="px-3 py-2 text-right whitespace-nowrap tabular-nums">
-                                            {formatInt(report.stock_before)} → <b>{formatInt(report.stock_after)}</b>
-                                        </td>
-                                        <td className="px-3 py-2 text-center">
-                                            <Button
-                                                as={Link}
-                                                href={buildUrl(`/damage-reports/${report.id}`, { print: 1 })}
-                                                variant="outline"
-                                                size="xs"
-                                                title="Cetak slip"
-                                            >
-                                                <Printer className="size-3.5" />
-                                            </Button>
-                                        </td>
-                                    </tr>
-                                ))}
-                            </tbody>
-                        </table>
-                    </div>
+                                        </div>
+                                    </div>
+
+                                    {/* Tombol Aksi Ramah Layar Sentuh */}
+                                    <div className="flex items-center justify-end gap-2 border-t border-slate-100 pt-2.5">
+                                        <Link
+                                            href={`/damage-reports/${report.id}`}
+                                            className="inline-flex min-h-10 flex-1 items-center justify-center rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
+                                        >
+                                            Detail Laporan
+                                        </Link>
+                                        <Link
+                                            href={buildUrl(`/damage-reports/${report.id}`, { print: 1 })}
+                                            className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-slate-50 px-3 text-xs font-semibold text-slate-700 transition hover:bg-slate-100"
+                                            title="Cetak slip"
+                                        >
+                                            <Printer className="size-4" />
+                                            <span>Slip</span>
+                                        </Link>
+                                    </div>
+                                </div>
+                            ))}
+                        </div>
+                    </>
                 )}
 
                 <Pagination meta={reports.meta} links={reports.links} />
@@ -476,8 +686,8 @@ function ToolSearchCombobox({ tools, selectedToolId, searchText, onSelectTool, o
                     onKeyDown={handleKeyDown}
                     placeholder="Pilih Item Tooling / No. laporan"
                     className={cn(
-                        'w-full rounded-lg border bg-white py-1.5 pr-14 pl-8 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:ring-2 focus:ring-blue-600/20 focus:outline-none',
-                        selectedTool ? 'border-blue-600 font-mono text-xs font-bold' : 'border-slate-300',
+                        'w-full rounded-lg border bg-white py-1.5 pr-14 pl-8 text-base text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:ring-2 focus:ring-blue-600/20 focus:outline-none md:text-sm',
+                        selectedTool ? 'border-blue-600 font-mono font-bold md:text-xs' : 'border-slate-300',
                     )}
                 />
                 <div className="absolute right-1.5 flex items-center gap-0.5">
@@ -491,7 +701,7 @@ function ToolSearchCombobox({ tools, selectedToolId, searchText, onSelectTool, o
                                 onClear();
                             }}
                             title="Hapus pilihan"
-                            className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                            className="rounded p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 md:p-1"
                         >
                             <X className="size-3.5" />
                         </button>
@@ -500,7 +710,7 @@ function ToolSearchCombobox({ tools, selectedToolId, searchText, onSelectTool, o
                         type="button"
                         onClick={() => setOpen((prev) => !prev)}
                         tabIndex={-1}
-                        className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                        className="rounded p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 md:p-1"
                     >
                         <ChevronDown className={cn('size-3.5 transition-transform', open && 'rotate-180')} />
                     </button>
@@ -525,7 +735,7 @@ function ToolSearchCombobox({ tools, selectedToolId, searchText, onSelectTool, o
                                     onClick={() => handleSelect(tool)}
                                     onMouseEnter={() => setHighlightIndex(idx)}
                                     className={cn(
-                                        'flex w-full items-center justify-between gap-2 px-3 py-2 text-left transition',
+                                        'flex min-h-11 w-full items-center justify-between gap-2 px-3 py-2 text-left transition md:min-h-0',
                                         isHighlighted ? 'bg-blue-50' : 'hover:bg-slate-50',
                                         isSelected && 'bg-blue-50/80',
                                     )}
@@ -588,7 +798,7 @@ function AttentionFilters({ attention, active, onPick }) {
                     onClick={() => onPick(chip.patch)}
                     aria-pressed={chip.isActive}
                     className={cn(
-                        'inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition',
+                        'inline-flex min-h-9.5 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition sm:min-h-0',
                         chip.isActive
                             ? 'border-slate-900 bg-slate-900 text-white'
                             : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50',

@@ -67,57 +67,75 @@ export default function Index({ tools, logs, filters, totals, batches = [], chan
                     }
                 />
 
-                <div className="grid gap-3 border-b border-slate-200 p-4 md:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_200px_150px_150px_140px_130px_auto] lg:items-end">
-                    <Field label="Tool">
-                        <ToolCombobox tools={tools} value={form.tool_id} onChange={change('tool_id')} />
-                    </Field>
-                    <Field label="Batch Excel">
-                        <Select value={form.batch} onChange={(event) => change('batch')(event.target.value)}>
-                            <option value="">Semua batch</option>
-                            {batches.map((batch) => (
-                                <option key={batch.value} value={batch.value}>
-                                    {batch.label} · {batch.created_at_display}
-                                </option>
-                            ))}
-                            {form.batch && !batches.some((batch) => batch.value === form.batch) && (
-                                <option value={form.batch}>{form.batch}</option>
-                            )}
-                        </Select>
-                    </Field>
-                    <Field label="Day start">
-                        <Input
-                            type="date"
-                            value={form.from}
-                            max={form.to || today}
-                            onChange={(event) => change('from')(event.target.value)}
-                        />
-                    </Field>
-                    <Field label="Day end" error={errors.to}>
-                        <Input
-                            type="date"
-                            value={form.to || today}
-                            min={form.from || undefined}
-                            onChange={(event) => change('to')(event.target.value === today ? '' : event.target.value)}
-                            title="Kosong = sampai hari ini"
-                        />
-                    </Field>
-                    <Field label="Jenis">
-                        <Select value={form.type} onChange={(event) => change('type')(event.target.value)}>
-                            <option value="">Semua</option>
-                            <option value="USAGE">Pemakaian</option>
-                            <option value="ADJUST">Koreksi Count</option>
-                        </Select>
-                    </Field>
-                    <Field label="Status">
-                        <Select value={form.state} onChange={(event) => change('state')(event.target.value)}>
-                            <option value="">Semua</option>
-                            <option value="active">Aktif</option>
-                            <option value="cancelled">Dibatalkan</option>
-                        </Select>
-                    </Field>
-                    <Button variant="ghost" onClick={() => apply({ ...EMPTY_FILTERS, sort: form.sort })} disabled={!hasFilter}>
-                        <X className="size-4" /> Reset
-                    </Button>
+                <div className="grid gap-3 border-b border-slate-200 p-4 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-[minmax(240px,1.4fr)_minmax(180px,1fr)_145px_145px_135px_130px_auto] xl:items-end">
+                    <div className="min-w-0 sm:col-span-2 lg:col-span-2 xl:col-span-1">
+                        <Field label="Tool">
+                            <ToolCombobox tools={tools} value={form.tool_id} onChange={change('tool_id')} />
+                        </Field>
+                    </div>
+                    <div className="min-w-0 sm:col-span-2 lg:col-span-2 xl:col-span-1">
+                        <Field label="Batch Excel">
+                            <Select value={form.batch} onChange={(event) => change('batch')(event.target.value)}>
+                                <option value="">Semua batch</option>
+                                {batches.map((batch) => (
+                                    <option key={batch.value} value={batch.value}>
+                                        {batch.label} · {batch.created_at_display}
+                                    </option>
+                                ))}
+                                {form.batch && !batches.some((batch) => batch.value === form.batch) && (
+                                    <option value={form.batch}>{form.batch}</option>
+                                )}
+                            </Select>
+                        </Field>
+                    </div>
+                    <div className="min-w-0">
+                        <Field label="Day start">
+                            <Input
+                                type="date"
+                                value={form.from}
+                                max={form.to || today}
+                                onChange={(event) => change('from')(event.target.value)}
+                            />
+                        </Field>
+                    </div>
+                    <div className="min-w-0">
+                        <Field label="Day end" error={errors.to}>
+                            <Input
+                                type="date"
+                                value={form.to || today}
+                                min={form.from || undefined}
+                                onChange={(event) => change('to')(event.target.value === today ? '' : event.target.value)}
+                                title="Kosong = sampai hari ini"
+                            />
+                        </Field>
+                    </div>
+                    <div className="min-w-0">
+                        <Field label="Jenis">
+                            <Select value={form.type} onChange={(event) => change('type')(event.target.value)}>
+                                <option value="">Semua</option>
+                                <option value="USAGE">Pemakaian</option>
+                                <option value="ADJUST">Koreksi Count</option>
+                            </Select>
+                        </Field>
+                    </div>
+                    <div className="min-w-0">
+                        <Field label="Status">
+                            <Select value={form.state} onChange={(event) => change('state')(event.target.value)}>
+                                <option value="">Semua</option>
+                                <option value="active">Aktif</option>
+                                <option value="cancelled">Dibatalkan</option>
+                            </Select>
+                        </Field>
+                    </div>
+                    <div className="sm:col-span-2 lg:col-span-4 lg:justify-self-end xl:col-span-1 xl:justify-self-auto">
+                        <Button
+                            variant="ghost"
+                            onClick={() => apply({ ...EMPTY_FILTERS, sort: form.sort })}
+                            disabled={!hasFilter}
+                        >
+                            <X className="size-4" /> Reset
+                        </Button>
+                    </div>
                 </div>
 
                 {activeBatch && (

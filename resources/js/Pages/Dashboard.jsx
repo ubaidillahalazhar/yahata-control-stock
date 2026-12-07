@@ -206,19 +206,19 @@ export default function Dashboard({ tools, racks, forecastMonths, lastUpdatedAt,
             subtitle={`Forecast ${months[0]} – ${months[4]} (rata-rata bulan ke-1 s.d. ke-5)${lastUpdatedAt ? ` · Master diperbarui ${lastUpdatedAt}` : ''}`}
             actions={
                 <>
-                    <Button as="a" href="/sync/control-stock-export" variant="outline" size="sm">
+                    <Button as="a" href="/sync/control-stock-export" variant="outline" size="sm" className="min-h-10 sm:min-h-0">
                         <Download className="size-4" /> Export Excel
                     </Button>
-                    <Button as={Link} href="/tool-usages" variant="outline" size="sm">
+                    <Button as={Link} href="/tool-usages" variant="outline" size="sm" className="min-h-10 sm:min-h-0">
                         <Gauge className="size-4" /> Input Pemakaian
                     </Button>
-                    <Button as={Link} href="/transactions/create" size="sm">
+                    <Button as={Link} href="/transactions/create" size="sm" className="min-h-10 sm:min-h-0">
                         <ArrowLeftRight className="size-4" /> Transaksi IN / OUT
                     </Button>
                 </>
             }
         >
-            <section className="grid grid-cols-2 gap-3 md:grid-cols-3 2xl:grid-cols-6">
+            <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4 xl:grid-cols-4">
                 <KpiCard
                     icon={Boxes}
                     tone="blue"
@@ -279,7 +279,7 @@ export default function Dashboard({ tools, racks, forecastMonths, lastUpdatedAt,
             </section>
 
             <Card className="mt-5">
-                <div className="flex flex-col gap-3 border-b border-slate-200 p-4 lg:flex-row lg:items-center">
+                <div className="flex flex-col gap-3 border-b border-slate-200 p-3.5 sm:p-4 lg:flex-row lg:items-center">
                     <div className="relative flex-1">
                         <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-slate-400" />
                         <Input
@@ -293,7 +293,7 @@ export default function Dashboard({ tools, racks, forecastMonths, lastUpdatedAt,
 
                     <div className="flex flex-wrap items-center gap-2">
                         <div
-                            className="inline-flex rounded-md border border-slate-300 bg-slate-50 p-0.5"
+                            className="inline-flex flex-wrap items-center rounded-md border border-slate-300 bg-slate-50 p-0.5"
                             role="group"
                             aria-label="Filter status stok"
                         >
@@ -321,7 +321,7 @@ export default function Dashboard({ tools, racks, forecastMonths, lastUpdatedAt,
                         </div>
 
                         <div
-                            className="inline-flex rounded-md border border-slate-300 bg-slate-50 p-0.5"
+                            className="inline-flex flex-wrap items-center rounded-md border border-slate-300 bg-slate-50 p-0.5"
                             role="group"
                             aria-label="Filter life time"
                         >
@@ -390,7 +390,7 @@ export default function Dashboard({ tools, racks, forecastMonths, lastUpdatedAt,
                         description="Ubah kata kunci atau reset filter."
                     />
                 ) : (
-                    <div className="max-h-[68vh] overflow-auto border-t border-slate-200">
+                    <div className="max-h-[68vh] overflow-x-auto overflow-y-auto border-t border-slate-200">
                         <table className="w-full min-w-7xl border-collapse text-sm">
                             <thead className="sticky top-0 z-10 bg-slate-800 text-white">
                                 <tr>
@@ -447,7 +447,7 @@ export default function Dashboard({ tools, racks, forecastMonths, lastUpdatedAt,
                 )}
 
                 {totalPages > 1 && (
-                    <div className="flex items-center justify-between border-t border-slate-200 px-4 py-3 text-sm">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 px-4 py-3 text-sm">
                         <span className="text-slate-600">
                             Halaman {currentPage} dari {totalPages}
                         </span>

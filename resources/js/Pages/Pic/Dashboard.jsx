@@ -14,14 +14,14 @@ const MENU_CARDS = [
         badge: 'Input Cepat',
     },
     {
-        key: 'damage-history',
-        title: 'Riwayat',
-        subtitle: 'Pantau daftar laporan kerusakan & cetak ulang slip transaksi',
-        href: '/damage-reports',
-        icon: ClipboardList,
-        accent: 'border-blue-200 hover:border-blue-400 hover:bg-blue-50/40',
-        iconWrap: 'bg-blue-100 text-blue-600 group-hover:bg-blue-600 group-hover:text-white',
-        badge: 'Log Laporan',
+        key: 'stock-qr',
+        title: 'QR Tooling',
+        subtitle: 'Lihat & cetak label QR code tooling per item maupun per mesin & rak',
+        href: '/qr-labels',
+        icon: QrCode,
+        accent: 'border-emerald-200 hover:border-emerald-400 hover:bg-emerald-50/40',
+        iconWrap: 'bg-emerald-100 text-emerald-600 group-hover:bg-emerald-600 group-hover:text-white',
+        badge: 'Label QR',
     },
     {
         key: 'count-lifetime',
@@ -34,14 +34,14 @@ const MENU_CARDS = [
         badge: 'Life Time',
     },
     {
-        key: 'stock-qr',
-        title: 'Cek Stok & QR Tooling',
-        subtitle: 'Cari ketersediaan stok part, lokasi rak, & detail QR mesin',
-        href: '/pic/tools',
-        icon: QrCode,
-        accent: 'border-emerald-200 hover:border-emerald-400 hover:bg-emerald-50/40',
-        iconWrap: 'bg-emerald-100 text-emerald-600 group-hover:bg-emerald-600 group-hover:text-white',
-        badge: 'Info Stok',
+        key: 'damage-history',
+        title: 'Riwayat',
+        subtitle: 'Pantau daftar laporan kerusakan & cetak ulang slip transaksi',
+        href: '/damage-reports',
+        icon: ClipboardList,
+        accent: 'border-blue-200 hover:border-blue-400 hover:bg-blue-50/40',
+        iconWrap: 'bg-blue-100 text-blue-600 group-hover:bg-blue-600 group-hover:text-white',
+        badge: 'Log Laporan',
     },
 ];
 
@@ -52,18 +52,18 @@ export default function Dashboard() {
         <PicLayout>
             <Head title="Menu Utama PIC" />
 
-            <div className="mb-6">
+            <div className="mb-5 sm:mb-6">
                 <h2 className="text-xl font-extrabold tracking-tight text-slate-900 sm:text-2xl">
                     Menu Operasional Tooling
                 </h2>
                 <p className="mt-1 text-xs text-slate-500 sm:text-sm">
-                    Pilih menu di bawah untuk pelaporan kerusakan, pemakaian life time, atau pengecekan stok di{' '}
+                    Pilih menu di bawah untuk pelaporan kerusakan, pemakaian life time, atau label QR tooling di{' '}
                     <span className="font-semibold text-slate-700">{user.machine_name || 'Process/Section'}</span>.
                 </p>
             </div>
 
             {/* Portal Menu 2x2 Grid */}
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 sm:gap-5">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4">
                 {MENU_CARDS.map((item) => {
                     const Icon = item.icon;
 
@@ -71,13 +71,13 @@ export default function Dashboard() {
                         <Link
                             key={item.key}
                             href={item.href}
-                            className={`group relative flex min-h-42 flex-col justify-between rounded-2xl border-2 bg-white p-5 shadow-sm transition-all duration-150 active:scale-[0.99] sm:min-h-47.5 sm:p-6 ${item.accent}`}
+                            className={`group relative flex min-h-36 flex-col justify-between rounded-2xl border-2 bg-white p-4 shadow-sm transition-all duration-150 active:scale-99 sm:min-h-46 sm:p-6 ${item.accent}`}
                         >
                             <div className="flex items-start justify-between gap-3">
                                 <div
-                                    className={`flex size-13 items-center justify-center rounded-2xl transition-colors ${item.iconWrap}`}
+                                    className={`flex size-12 shrink-0 items-center justify-center rounded-2xl transition-colors sm:size-13 ${item.iconWrap}`}
                                 >
-                                    <Icon className="size-7" />
+                                    <Icon className="size-6 sm:size-7" />
                                 </div>
 
                                 <div className="flex items-center gap-1.5">
@@ -90,8 +90,8 @@ export default function Dashboard() {
                                 </div>
                             </div>
 
-                            <div className="mt-5">
-                                <h3 className="text-lg font-extrabold tracking-tight text-slate-900 sm:text-xl">
+                            <div className="mt-4 sm:mt-5">
+                                <h3 className="text-base font-extrabold tracking-tight text-slate-900 sm:text-xl">
                                     {item.title}
                                 </h3>
                                 <p className="mt-1 text-xs leading-relaxed text-slate-500 sm:text-sm">

@@ -58,7 +58,13 @@ export function Button({
 
 export function Card({ className, children, ...props }) {
     return (
-        <div className={cn('rounded-xl border border-slate-200/80 bg-white shadow-sm transition-shadow duration-200 hover:shadow-md', className)} {...props}>
+        <div
+            className={cn(
+                'rounded-xl border border-slate-200/80 bg-white shadow-sm transition-shadow duration-200 hover:shadow-md',
+                className,
+            )}
+            {...props}
+        >
             {children}
         </div>
     );
@@ -68,7 +74,7 @@ export function CardHeader({ icon: Icon, title, subtitle, actions, className }) 
     return (
         <div
             className={cn(
-                'flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 px-5 py-4',
+                'flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 px-4 py-3.5 sm:px-5 sm:py-4',
                 className,
             )}
         >
@@ -96,19 +102,35 @@ const controlClass = (invalid) =>
     );
 
 export const Input = forwardRef(function Input({ invalid = false, className, ...props }, ref) {
-    return <input ref={ref} className={cn(controlClass(invalid), 'h-10 px-3 text-sm', className)} {...props} />;
+    return (
+        <input
+            ref={ref}
+            className={cn(controlClass(invalid), 'h-10 px-3 text-base md:text-sm', className)}
+            {...props}
+        />
+    );
 });
 
 export const Select = forwardRef(function Select({ invalid = false, className, children, ...props }, ref) {
     return (
-        <select ref={ref} className={cn(controlClass(invalid), 'h-10 px-3 pr-8 text-sm', className)} {...props}>
+        <select
+            ref={ref}
+            className={cn(controlClass(invalid), 'h-10 px-3 pr-8 text-base md:text-sm', className)}
+            {...props}
+        >
             {children}
         </select>
     );
 });
 
 export const Textarea = forwardRef(function Textarea({ invalid = false, className, ...props }, ref) {
-    return <textarea ref={ref} className={cn(controlClass(invalid), 'px-3 py-2 text-sm', className)} {...props} />;
+    return (
+        <textarea
+            ref={ref}
+            className={cn(controlClass(invalid), 'px-3 py-2 text-base md:text-sm', className)}
+            {...props}
+        />
+    );
 });
 
 export function Field({ label, htmlFor, required = false, hint, error, className, children }) {
