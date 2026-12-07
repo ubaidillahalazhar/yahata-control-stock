@@ -17,6 +17,8 @@ use Inertia\Response;
  *
  * Superapps menentukan BOLEH masuk; sistem ini tetap menentukan JADI APA (role) lewat akun
  * lokal yang NIK-nya sama. NIK tak terdaftar / akun tidak aktif ditolak, tanpa membuat akun baru.
+ *
+ * /sso?embed=1#tiket=... = dibuka di dalam iframe Superapps → "mode tertanam" (lihat AllowEmbedding).
  */
 class SsoController extends Controller
 {
@@ -64,6 +66,10 @@ class SsoController extends Controller
 
         Auth::login($user);
         $request->session()->regenerate();
+
+        // Dibuka dari dalam Superapps/YOS (iframe) → tampilan tanpa sidebar & tombol keluar.
+        // Dibuka biasa (tab baru) → tampilan normal lagi.
+        $request->session()->put('embed', $request->boolean('embed'));
 
         Log::info('SSO Superapps: login berhasil', ['user_id' => $user->id, 'nik' => $nik]);
 

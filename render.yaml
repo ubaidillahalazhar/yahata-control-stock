@@ -66,3 +66,7 @@ services:
         sync: false
       - key: SUPERAPPS_ALLOWED_IPS # IP server Superapps (kosong = belum dibatasi)
         sync: false
+      - key: EMBED_ALLOWED_ORIGINS # alamat Superapps/YOS yang boleh menampilkan sistem ini di iframe (koma untuk >1)
+        sync: false
+      - key: SESSION_SAME_SITE  # "none" selama YOS & sistem ini beda domain; hapus setelah satu domain PT
+        sync: false

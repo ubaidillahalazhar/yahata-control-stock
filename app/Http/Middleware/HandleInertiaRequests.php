@@ -49,6 +49,8 @@ class HandleInertiaRequests extends Middleware
                     ? User::query()->where('status', UserStatus::Pending)->count()
                     : 0,
             ],
+            // Mode tertanam di Superapps/YOS: sidebar, logo & tombol keluar disembunyikan.
+            'embed' => (bool) $request->session()->get('embed', false),
             'flash' => fn (): array => [
                 'success' => $request->session()->get('success'),
                 'error' => $request->session()->get('error'),

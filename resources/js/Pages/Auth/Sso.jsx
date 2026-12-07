@@ -10,6 +10,9 @@ const tiket =
         ? decodeURIComponent(window.location.hash.match(/tiket=([^&]+)/)?.[1] ?? '')
         : '';
 
+// /sso?embed=1 → dibuka di dalam Superapps/YOS (iframe): ikut dikirim agar tampil tanpa sidebar.
+const embed = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('embed') === '1';
+
 if (typeof window !== 'undefined' && window.location.hash) {
     window.history.replaceState(window.history.state, '', window.location.pathname);
 }
@@ -23,7 +26,7 @@ export default function Sso() {
         }
 
         sent = true;
-        router.post('/sso', { tiket }, { replace: true });
+        router.post('/sso', { tiket, embed }, { replace: true });
     }, []);
 
     return (

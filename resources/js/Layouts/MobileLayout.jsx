@@ -2,6 +2,7 @@ import { Head, Link, router, usePage } from '@inertiajs/react';
 import { ClipboardList, LayoutDashboard, LogOut } from 'lucide-react';
 import FlashMessages from '@/Components/FlashMessages';
 import logoYahata from '@/assets/logo-yahata.jpeg';
+import { useEmbedded } from '@/lib/embed';
 
 const HEADER_LINK =
     'flex items-center gap-1 rounded-md px-2 py-1.5 text-xs font-semibold text-slate-300 hover:bg-slate-800';
@@ -13,6 +14,8 @@ export default function MobileLayout({ title, children }) {
     const { props } = usePage();
     const company = props.app?.company ?? 'PT. Yahata Fastener Indonesia';
     const user = props.auth?.user ?? null;
+    // Di dalam Superapps/YOS: keluar dilakukan dari YOS, bukan dari sini.
+    const embedded = useEmbedded();
 
     return (
         <div className="min-h-screen bg-slate-100 text-slate-900">
@@ -41,13 +44,15 @@ export default function MobileLayout({ title, children }) {
                             <Link href="/damage-reports" className={HEADER_LINK} aria-label="Riwayat laporan saya">
                                 <ClipboardList className="size-4" /> <span className="hidden sm:inline">Riwayat</span>
                             </Link>
-                            <button
-                                type="button"
-                                onClick={() => router.post('/logout')}
-                                className={`${HEADER_LINK} hover:text-red-300`}
-                            >
-                                <LogOut className="size-4" /> Keluar
-                            </button>
+                            {!embedded && (
+                                <button
+                                    type="button"
+                                    onClick={() => router.post('/logout')}
+                                    className={`${HEADER_LINK} hover:text-red-300`}
+                                >
+                                    <LogOut className="size-4" /> Keluar
+                                </button>
+                            )}
                         </>
                     )}
                 </div>

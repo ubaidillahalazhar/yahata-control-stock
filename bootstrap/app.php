@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Middleware\AllowEmbedding;
 use App\Http\Middleware\AuthenticateSuperapps;
 use App\Http\Middleware\EnsureAccountIsUsable;
 use App\Http\Middleware\EnsureUserIsAdmin;
@@ -29,6 +30,7 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->web(prepend: [RestrictToOfficeNetwork::class]);
 
         $middleware->web(append: [
+            AllowEmbedding::class,
             HandleInertiaRequests::class,
             AddLinkHeadersForPreloadedAssets::class,
         ]);

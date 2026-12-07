@@ -20,6 +20,10 @@ return [
     'superapps' => [
         'key' => env('SUPERAPPS_API_KEY'),
         'allowed_ips' => $list(env('SUPERAPPS_ALLOWED_IPS')),
+
+        // Alamat Superapps/YOS yang boleh menampilkan sistem ini di dalam iframe (mode tertanam),
+        // mis. "http://localhost:8080,https://yos.yahata.co.id". Kosong = tidak boleh ditanam di mana pun.
+        'embed_origins' => $list(env('EMBED_ALLOWED_ORIGINS')),
     ],
 
 ];

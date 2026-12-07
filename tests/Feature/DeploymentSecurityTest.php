@@ -378,4 +378,40 @@ class DeploymentSecurityTest extends TestCase
 
         $this->assertAuthenticatedAs($user);
     }
+
+    // ===================== Mode tertanam (iframe Superapps/YOS) =====================
+
+    public function test_sso_dengan_embed_mengaktifkan_mode_tertanam(): void
+    {
+        $this->ssoUser();
+
+        $this->post('/sso', ['tiket' => SsoTicket::make('90011'), 'embed' => true])
+            ->assertRedirect(route('dashboard'))
+            ->assertSessionHas('embed', true);
+
+        $this->get(route('dashboard'))->assertInertia(fn ($page) => $page->where('embed', true));
+    }
+
+    public function test_sso_biasa_mematikan_mode_tertanam_lagi(): void
+    {
+        $this->ssoUser();
+        $this->post('/sso', ['tiket' => SsoTicket::make('90011'), 'embed' => true]);
+
+        $this->post('/sso', ['tiket' => SsoTicket::make('90011', 59)])->assertSessionHas('embed', false);
+    }
+
+    public function test_hanya_alamat_superapps_yang_boleh_menampilkan_di_iframe(): void
+    {
+        config(['services.superapps.embed_origins' => ['http://localhost:8080', 'bukan-alamat', 'https://yos.example.com']]);
+
+        $this->get('/login')->assertHeader(
+            'Content-Security-Policy',
+            "frame-ancestors 'self' http://localhost:8080 https://yos.example.com",
+        );
+    }
+
+    public function test_tanpa_pengaturan_tidak_bisa_ditanam_di_situs_lain(): void
+    {
+        $this->get('/login')->assertHeader('Content-Security-Policy', "frame-ancestors 'self'");
+    }
 }

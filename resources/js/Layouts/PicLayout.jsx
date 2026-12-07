@@ -1,10 +1,13 @@
 import { Link, router, usePage } from '@inertiajs/react';
 import { ClipboardList, LayoutGrid, LogOut } from 'lucide-react';
 import logoYahata from '@/assets/logo-yahata.jpeg';
+import { useEmbedded } from '@/lib/embed';
 
 export default function PicLayout({ children, showMenuButton = false }) {
     const { auth, flash } = usePage().props;
     const user = auth?.user ?? {};
+    // Di dalam Superapps/YOS: keluar dilakukan dari YOS, bukan dari sini.
+    const embedded = useEmbedded();
 
     const operatorName = user.name || 'Operator PIC';
     const machineLine = user.machine_name || 'Process / Section';
@@ -68,16 +71,18 @@ export default function PicLayout({ children, showMenuButton = false }) {
                             <span className="hidden min-[400px]:inline">Riwayat</span>
                         </Link>
 
-                        <button
-                            type="button"
-                            onClick={handleLogout}
-                            aria-label="Keluar"
-                            title="Keluar"
-                            className="inline-flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-xl border border-slate-700/80 bg-slate-800/50 px-2.5 py-2 text-xs font-semibold text-slate-200 transition hover:border-red-500/40 hover:bg-red-500/15 hover:text-red-300 sm:px-3"
-                        >
-                            <LogOut className="size-4 shrink-0" />
-                            <span className="hidden min-[400px]:inline">Keluar</span>
-                        </button>
+                        {!embedded && (
+                            <button
+                                type="button"
+                                onClick={handleLogout}
+                                aria-label="Keluar"
+                                title="Keluar"
+                                className="inline-flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-xl border border-slate-700/80 bg-slate-800/50 px-2.5 py-2 text-xs font-semibold text-slate-200 transition hover:border-red-500/40 hover:bg-red-500/15 hover:text-red-300 sm:px-3"
+                            >
+                                <LogOut className="size-4 shrink-0" />
+                                <span className="hidden min-[400px]:inline">Keluar</span>
+                            </button>
+                        )}
                     </div>
                 </div>
             </header>
@@ -99,9 +104,7 @@ export default function PicLayout({ children, showMenuButton = false }) {
             )}
 
             {/* Konten Halaman */}
-            <main className="mx-auto max-w-5xl px-4 py-5 sm:px-6 sm:py-8">
-                {children}
-            </main>
+            <main className="mx-auto max-w-5xl px-4 py-5 sm:px-6 sm:py-8">{children}</main>
         </div>
     );
 }
