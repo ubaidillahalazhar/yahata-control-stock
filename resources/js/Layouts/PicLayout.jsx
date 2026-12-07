@@ -17,7 +17,7 @@ export default function PicLayout({ children, showMenuButton = false }) {
         <div className="min-h-dvh bg-slate-100/80 text-slate-900">
             {/* HEADER PIC */}
             <header className="sticky top-0 z-30 border-b border-slate-800 bg-[#0f172a] text-white shadow-md">
-                <div className="mx-auto flex max-w-5xl items-center justify-between gap-2 px-3.5 py-3 sm:gap-3 sm:px-6 sm:py-3.5">
+                <div className="mx-auto flex max-w-7xl items-center justify-between gap-2 px-3.5 py-3 sm:gap-3 sm:px-6 sm:py-3.5">
                     {/* Kiri: Logo YFI + Nama Operator (Atas) & Process/Section (Bawah) */}
                     <Link href="/pic/dashboard" className="group flex min-w-0 items-center gap-2.5 sm:gap-3.5">
                         <div className="flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-white p-1 shadow-sm transition group-hover:scale-105 sm:size-11">
@@ -84,7 +84,7 @@ export default function PicLayout({ children, showMenuButton = false }) {
 
             {/* Flash Message Global (Sukses / Error) */}
             {(flash?.success || flash?.error) && (
-                <div className="mx-auto max-w-5xl px-4 pt-4 sm:px-6">
+                <div className="mx-auto max-w-7xl px-4 pt-4 sm:px-6">
                     {flash?.success && (
                         <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-semibold text-emerald-800 sm:text-sm">
                             {flash.success}
@@ -99,7 +99,7 @@ export default function PicLayout({ children, showMenuButton = false }) {
             )}
 
             {/* Konten Halaman */}
-            <main className="mx-auto max-w-5xl px-4 py-5 sm:px-6 sm:py-8">
+            <main className="mx-auto max-w-7xl px-4 py-5 sm:px-6 sm:py-8">
                 {children}
             </main>
         </div>
