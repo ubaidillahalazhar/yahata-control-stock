@@ -1,13 +1,14 @@
 import { Link, router, usePage } from '@inertiajs/react';
 import { ClipboardList, LayoutGrid, LogOut } from 'lucide-react';
 import logoYahata from '@/assets/logo-yahata.jpeg';
-import { useEmbedded } from '@/lib/embed';
+import { useEmbedBreakout, useEmbedded } from '@/lib/embed';
 
 export default function PicLayout({ children, showMenuButton = false }) {
     const { auth, flash } = usePage().props;
     const user = auth?.user ?? {};
     // Di dalam Superapps/YOS: keluar dilakukan dari YOS, bukan dari sini.
     const embedded = useEmbedded();
+    useEmbedBreakout(embedded);
 
     const operatorName = user.name || 'Operator PIC';
     const machineLine = user.machine_name || 'Process / Section';

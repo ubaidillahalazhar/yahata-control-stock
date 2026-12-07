@@ -18,7 +18,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { NotificationBell, NotificationToasts, openNotification } from '@/Components/AdminNotifications';
-import { useEmbedded } from '@/lib/embed';
+import { useEmbedBreakout, useEmbedded } from '@/lib/embed';
 import FlashMessages from '@/Components/FlashMessages';
 import { cn } from '@/Components/ui';
 import logoYahata from '@/assets/logo-yahata.jpeg';
@@ -129,8 +129,9 @@ export default function AppLayout({ title, subtitle, actions, children }) {
     const path = url.split('?')[0];
     const [sidebarOpen, setSidebarOpen] = useState(false);
 
-    // Di dalam Superapps/YOS: sidebar diganti baris menu ringkas; logo, akun & tombol keluar milik YOS.
+    // Di dalam Superapps/YOS: hanya "jendela" isi halaman — tanpa sidebar, logo, akun & tombol keluar.
     const embedded = useEmbedded();
+    useEmbedBreakout(embedded);
     const company = props.app?.company ?? 'PT. Yahata Fastener Indonesia';
     const department = props.app?.department ?? 'Production Department';
     const authUser = props.auth?.user ?? null;
@@ -179,8 +180,6 @@ export default function AppLayout({ title, subtitle, actions, children }) {
     return (
         <div className="min-h-dvh bg-slate-100 text-slate-900 print:bg-white">
             <Head title={title} />
-
-            {embedded && <EmbeddedNav sections={visibleSections} path={path} feed={feed} auth={props.auth} />}
 
             {!embedded && (
                 <>
@@ -348,47 +347,6 @@ export default function AppLayout({ title, subtitle, actions, children }) {
 
             {isAdmin && <NotificationToasts toasts={toasts} onOpenItem={openItem} onDismiss={dismissToast} />}
         </div>
-    );
-}
-
-/** Menu ringkas mode tertanam: semua item sidebar dalam satu baris yang bisa digeser. */
-function EmbeddedNav({ sections, path, feed, auth }) {
-    const items = sections.flatMap((section) => section.items);
-
-    return (
-        <nav
-            className="sticky top-0 z-30 border-b border-slate-200 bg-white print:hidden"
-            aria-label="Menu Control Stock"
-        >
-            <ul className="flex gap-1 overflow-x-auto px-3.5 py-2 sm:px-6 lg:px-8">
-                {items.map(({ href, label, icon: Icon, isActive, badgeKey }) => {
-                    const active = isActive(path);
-                    const badge = badgeKey ? Number(feed[badgeKey] ?? auth?.[badgeKey] ?? 0) : 0;
-
-                    return (
-                        <li key={href} className="shrink-0">
-                            <Link
-                                href={href}
-                                className={cn(
-                                    'flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-semibold whitespace-nowrap transition-colors',
-                                    active
-                                        ? 'bg-blue-600 text-white shadow'
-                                        : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900',
-                                )}
-                            >
-                                <Icon className="size-4 shrink-0" aria-hidden="true" />
-                                {label}
-                                {badge > 0 && (
-                                    <span className="rounded-full bg-amber-500 px-1.5 py-0.5 text-[10px] leading-none font-extrabold text-slate-950">
-                                        {badge}
-                                    </span>
-                                )}
-                            </Link>
-                        </li>
-                    );
-                })}
-            </ul>
-        </nav>
     );
 }
 

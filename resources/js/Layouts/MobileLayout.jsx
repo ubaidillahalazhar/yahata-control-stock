@@ -2,7 +2,7 @@ import { Head, Link, router, usePage } from '@inertiajs/react';
 import { ClipboardList, LayoutDashboard, LogOut } from 'lucide-react';
 import FlashMessages from '@/Components/FlashMessages';
 import logoYahata from '@/assets/logo-yahata.jpeg';
-import { useEmbedded } from '@/lib/embed';
+import { useEmbedBreakout, useEmbedded } from '@/lib/embed';
 
 const HEADER_LINK =
     'flex items-center gap-1 rounded-md px-2 py-1.5 text-xs font-semibold text-slate-300 hover:bg-slate-800';
@@ -16,6 +16,7 @@ export default function MobileLayout({ title, children }) {
     const user = props.auth?.user ?? null;
     // Di dalam Superapps/YOS: keluar dilakukan dari YOS, bukan dari sini.
     const embedded = useEmbedded();
+    useEmbedBreakout(embedded);
 
     return (
         <div className="min-h-screen bg-slate-100 text-slate-900">

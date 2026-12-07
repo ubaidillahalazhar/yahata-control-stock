@@ -73,8 +73,12 @@ class SsoController extends Controller
 
         Log::info('SSO Superapps: login berhasil', ['user_id' => $user->id, 'nik' => $nik]);
 
-        return redirect()->to($user->homeUrl())
-            ->with('success', sprintf('Halo %s, Anda masuk lewat Superapps.', $user->name));
+        $redirect = redirect()->to($user->homeUrl());
+
+        // Di dalam YOS tidak perlu sapaan: user sudah login di YOS.
+        return $request->boolean('embed')
+            ? $redirect
+            : $redirect->with('success', sprintf('Halo %s, Anda masuk lewat Superapps.', $user->name));
     }
 
     private function reject(string $message): RedirectResponse
