@@ -31,6 +31,7 @@ Route::middleware('guest')->group(function () {
 //     tetap bisa berganti akun. Maks 10 percobaan/menit per IP (sesuai panduan Superapps).
 Route::get('/sso', [SsoController::class, 'show'])->name('sso.show');
 Route::post('/sso', [SsoController::class, 'store'])->middleware('throttle:10,1')->name('sso.store');
+Route::get('/sso/ditolak', [SsoController::class, 'rejected'])->name('sso.rejected');
 
 // 2. Wajib login + akun aktif (Admin & PIC)
 Route::middleware(['auth', 'account.usable'])->group(function () {

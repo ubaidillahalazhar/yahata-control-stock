@@ -296,7 +296,7 @@ class DeploymentSecurityTest extends TestCase
         $this->post('/sso', ['tiket' => $tiket]);
         Auth::logout();
 
-        $this->post('/sso', ['tiket' => $tiket])->assertRedirect(route('login'))->assertSessionHas('error');
+        $this->post('/sso', ['tiket' => $tiket])->assertRedirect(route('sso.rejected'))->assertSessionHas('sso_rejected');
         $this->assertGuest();
     }
 
@@ -304,8 +304,8 @@ class DeploymentSecurityTest extends TestCase
     {
         $this->ssoUser();
 
-        $this->post('/sso', ['tiket' => SsoTicket::make('90011', -5)])->assertRedirect(route('login'));
-        $this->post('/sso', ['tiket' => SsoTicket::make('90011', 600)])->assertRedirect(route('login'));
+        $this->post('/sso', ['tiket' => SsoTicket::make('90011', -5)])->assertRedirect(route('sso.rejected'));
+        $this->post('/sso', ['tiket' => SsoTicket::make('90011', 600)])->assertRedirect(route('sso.rejected'));
         $this->assertGuest();
     }
 
@@ -315,8 +315,8 @@ class DeploymentSecurityTest extends TestCase
         [$b, $sig] = explode('.', SsoTicket::make('90011'));
         $forgedB = rtrim(strtr(base64_encode('90099|'.(time() + 60)), '+/', '-_'), '=');
 
-        $this->post('/sso', ['tiket' => $forgedB.'.'.$sig])->assertRedirect(route('login'));
-        $this->post('/sso', ['tiket' => $b.'.'.str_repeat('0', 64)])->assertRedirect(route('login'));
+        $this->post('/sso', ['tiket' => $forgedB.'.'.$sig])->assertRedirect(route('sso.rejected'));
+        $this->post('/sso', ['tiket' => $b.'.'.str_repeat('0', 64)])->assertRedirect(route('sso.rejected'));
         $this->assertGuest();
     }
 
@@ -325,8 +325,8 @@ class DeploymentSecurityTest extends TestCase
         $this->ssoUser(['status' => UserStatus::Disabled]);
         $users = User::query()->count();
 
-        $this->post('/sso', ['tiket' => SsoTicket::make('90011')])->assertRedirect(route('login'))->assertSessionHas('error');
-        $this->post('/sso', ['tiket' => SsoTicket::make('77777')])->assertRedirect(route('login'));
+        $this->post('/sso', ['tiket' => SsoTicket::make('90011')])->assertRedirect(route('sso.rejected'))->assertSessionHas('sso_rejected');
+        $this->post('/sso', ['tiket' => SsoTicket::make('77777')])->assertRedirect(route('sso.rejected'));
 
         $this->assertGuest();
         $this->assertSame($users, User::query()->count());
@@ -336,10 +336,10 @@ class DeploymentSecurityTest extends TestCase
     {
         $this->ssoUser();
 
-        $this->post('/sso', ['tiket' => ''])->assertRedirect(route('login'))->assertSessionHas('error');
+        $this->post('/sso', ['tiket' => ''])->assertRedirect(route('sso.rejected'))->assertSessionHas('sso_rejected');
 
         config(['services.sso.secret' => 'terlalu-pendek']);
-        $this->post('/sso', ['tiket' => 'abc.def'])->assertRedirect(route('login'))->assertSessionHas('error');
+        $this->post('/sso', ['tiket' => 'abc.def'])->assertRedirect(route('sso.rejected'))->assertSessionHas('sso_rejected');
         $this->assertGuest();
     }
 
@@ -413,5 +413,39 @@ class DeploymentSecurityTest extends TestCase
     public function test_tanpa_pengaturan_tidak_bisa_ditanam_di_situs_lain(): void
     {
         $this->get('/login')->assertHeader('Content-Security-Policy', "frame-ancestors 'self'");
+    }
+
+    // ===================== SSO ditolak =====================
+
+    public function test_sso_ditolak_memutus_sesi_lama_agar_dashboard_akun_lain_tidak_tampil(): void
+    {
+        $this->ssoUser();
+        $this->actingAs($this->createPic());
+
+        $this->post('/sso', ['tiket' => SsoTicket::make('77777'), 'embed' => true])
+            ->assertRedirect(route('sso.rejected'))
+            ->assertSessionHas('sso_rejected.can_register', true);
+
+        $this->assertGuest();
+        $this->get(route('dashboard'))->assertRedirect(route('login'));
+    }
+
+    public function test_halaman_sso_ditolak_hanya_berisi_pesan_dan_tautan_registrasi(): void
+    {
+        $this->ssoUser();
+        $this->post('/sso', ['tiket' => SsoTicket::make('77777')]);
+
+        $this->get(route('sso.rejected'))->assertInertia(fn ($page) => $page
+            ->component('Auth/SsoRejected')
+            ->where('message', 'NIK 77777 belum terdaftar atau akunnya tidak aktif di sistem ini.')
+            ->where('canRegister', true));
+    }
+
+    public function test_tiket_tidak_sah_tidak_menawarkan_registrasi(): void
+    {
+        $this->ssoUser();
+        $this->post('/sso', ['tiket' => 'abc.def']);
+
+        $this->get(route('sso.rejected'))->assertInertia(fn ($page) => $page->where('canRegister', false));
     }
 }

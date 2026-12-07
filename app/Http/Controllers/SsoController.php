@@ -55,7 +55,10 @@ class SsoController extends Controller
         if (! $user) {
             Log::warning('SSO Superapps: NIK tidak terdaftar / tidak aktif', ['nik' => $nik, 'ip' => $request->ip()]);
 
-            return $this->reject("NIK {$nik} belum terdaftar atau akunnya tidak aktif di sistem ini. Hubungi admin.");
+            return $this->reject(
+                "NIK {$nik} belum terdaftar atau akunnya tidak aktif di sistem ini.",
+                canRegister: true,
+            );
         }
 
         // PC bersama: sesi milik orang lain diputus dulu agar tidak tercampur.
@@ -81,10 +84,33 @@ class SsoController extends Controller
             : $redirect->with('success', sprintf('Halo %s, Anda masuk lewat Superapps.', $user->name));
     }
 
-    private function reject(string $message): RedirectResponse
+    /** Halaman hasil SSO yang ditolak: hanya peringatan + tautan login/registrasi. */
+    public function rejected(Request $request): Response
     {
-        return Auth::check()
-            ? redirect()->to(Auth::user()->homeUrl())->with('error', $message)
-            : to_route('login')->with('error', $message);
+        $rejection = $request->session()->get('sso_rejected');
+
+        return Inertia::render('Auth/SsoRejected', [
+            'message' => $rejection['message'] ?? 'Masuk lewat Superapps gagal. Buka lagi dari Superapps.',
+            'canRegister' => (bool) ($rejection['can_register'] ?? false),
+        ]);
+    }
+
+    /**
+     * SSO ditolak → sesi lama di browser ini (milik siapa pun) ikut diputus, agar YOS
+     * tidak pernah menampilkan dashboard akun lain di balik pesan "NIK tidak terdaftar".
+     */
+    private function reject(string $message, bool $canRegister = false): RedirectResponse
+    {
+        if (Auth::check()) {
+            Auth::logout();
+        }
+
+        request()->session()->invalidate();
+        request()->session()->regenerateToken();
+
+        return to_route('sso.rejected')->with('sso_rejected', [
+            'message' => $message,
+            'can_register' => $canRegister,
+        ]);
     }
 }
