@@ -14,14 +14,14 @@ const MENU_CARDS = [
         badge: 'Input Cepat',
     },
     {
-        key: 'damage-history',
-        title: 'Riwayat',
-        subtitle: 'Pantau daftar laporan kerusakan & cetak ulang slip transaksi',
-        href: '/damage-reports',
-        icon: ClipboardList,
-        accent: 'border-blue-200 hover:border-blue-400 hover:bg-blue-50/40',
-        iconWrap: 'bg-blue-100 text-blue-600 group-hover:bg-blue-600 group-hover:text-white',
-        badge: 'Log Laporan',
+        key: 'stock-qr',
+        title: 'QR Tooling',
+        subtitle: 'Lihat & cetak label QR code tooling per item maupun per mesin & rak',
+        href: '/qr-labels',
+        icon: QrCode,
+        accent: 'border-emerald-200 hover:border-emerald-400 hover:bg-emerald-50/40',
+        iconWrap: 'bg-emerald-100 text-emerald-600 group-hover:bg-emerald-600 group-hover:text-white',
+        badge: 'Label QR',
     },
     {
         key: 'count-lifetime',
@@ -34,14 +34,14 @@ const MENU_CARDS = [
         badge: 'Life Time',
     },
     {
-        key: 'stock-qr',
-        title: 'Cek Stok & QR Tooling',
-        subtitle: 'Cari ketersediaan stok part, lokasi rak, & detail QR mesin',
-        href: '/pic/tools',
-        icon: QrCode,
-        accent: 'border-emerald-200 hover:border-emerald-400 hover:bg-emerald-50/40',
-        iconWrap: 'bg-emerald-100 text-emerald-600 group-hover:bg-emerald-600 group-hover:text-white',
-        badge: 'Info Stok',
+        key: 'damage-history',
+        title: 'Riwayat',
+        subtitle: 'Pantau daftar laporan kerusakan & cetak ulang slip transaksi',
+        href: '/damage-reports',
+        icon: ClipboardList,
+        accent: 'border-blue-200 hover:border-blue-400 hover:bg-blue-50/40',
+        iconWrap: 'bg-blue-100 text-blue-600 group-hover:bg-blue-600 group-hover:text-white',
+        badge: 'Log Laporan',
     },
 ];
 
@@ -57,7 +57,7 @@ export default function Dashboard() {
                     Menu Operasional Tooling
                 </h2>
                 <p className="mt-1 text-xs text-slate-500 sm:text-sm">
-                    Pilih menu di bawah untuk pelaporan kerusakan, pemakaian life time, atau pengecekan stok di{' '}
+                    Pilih menu di bawah untuk pelaporan kerusakan, pemakaian life time, atau label QR tooling di{' '}
                     <span className="font-semibold text-slate-700">{user.machine_name || 'Process/Section'}</span>.
                 </p>
             </div>
@@ -71,7 +71,7 @@ export default function Dashboard() {
                         <Link
                             key={item.key}
                             href={item.href}
-                            className={`group relative flex min-h-36 flex-col justify-between rounded-2xl border-2 bg-white p-4 shadow-sm transition-all duration-150 active:scale-[0.99] sm:min-h-46 sm:p-6 ${item.accent}`}
+                            className={`group relative flex min-h-36 flex-col justify-between rounded-2xl border-2 bg-white p-4 shadow-sm transition-all duration-150 active:scale-99 sm:min-h-46 sm:p-6 ${item.accent}`}
                         >
                             <div className="flex items-start justify-between gap-3">
                                 <div
