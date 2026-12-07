@@ -156,7 +156,7 @@ export default function Create({ tools, selectedToolId, scope, reasons = [], act
                 </div>
             )}
 
-            <form onSubmit={submit} className="space-y-4 pb-24">
+            <form onSubmit={submit} className="space-y-4 pb-28">
                 <Section number={1} title="Item Tooling">
                     {hasScope && (
                         <div className="mb-3 flex flex-wrap items-center gap-2 text-xs">
@@ -234,7 +234,7 @@ export default function Create({ tools, selectedToolId, scope, reasons = [], act
                                         onClick={() => setData('shift', shift)}
                                         aria-pressed={data.shift === shift}
                                         className={cn(
-                                            'h-12 rounded-lg border text-base font-bold transition',
+                                            'min-h-12 rounded-lg border text-base font-bold transition',
                                             data.shift === shift
                                                 ? 'border-blue-600 bg-blue-600 text-white'
                                                 : 'border-slate-300 bg-white text-slate-700',
@@ -268,7 +268,7 @@ export default function Create({ tools, selectedToolId, scope, reasons = [], act
                                                 onClick={() => toggleStation(station.id)}
                                                 aria-pressed={active}
                                                 className={cn(
-                                                    'flex flex-col items-start rounded-lg border px-3 py-2 text-left transition',
+                                                    'flex min-h-11 flex-col items-start rounded-lg border px-3 py-2 text-left transition',
                                                     active
                                                         ? 'border-blue-600 bg-blue-50 ring-2 ring-blue-600/30'
                                                         : 'border-slate-300 bg-white',
@@ -279,7 +279,9 @@ export default function Create({ tools, selectedToolId, scope, reasons = [], act
                                                     <span
                                                         className={cn(
                                                             'flex size-5 items-center justify-center rounded border text-xs',
-                                                            active ? 'border-blue-600 bg-blue-600 text-white' : 'border-slate-300',
+                                                            active
+                                                                ? 'border-blue-600 bg-blue-600 text-white'
+                                                                : 'border-slate-300',
                                                         )}
                                                     >
                                                         {active ? '✓' : ''}
@@ -296,13 +298,13 @@ export default function Create({ tools, selectedToolId, scope, reasons = [], act
                                 </div>
                             </Field>
                         )}
-                        <div className="grid grid-cols-2 gap-3">
+                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                             <Field label="Qty Diganti" required error={errors.qty_replaced}>
                                 <div className="flex items-stretch">
                                     <button
                                         type="button"
                                         onClick={() => setData('qty_replaced', Math.max(1, qty - 1))}
-                                        className="flex w-11 items-center justify-center rounded-l-md border border-r-0 border-slate-300 bg-slate-50"
+                                        className="flex min-h-12 w-11 shrink-0 items-center justify-center rounded-l-md border border-r-0 border-slate-300 bg-slate-50"
                                         aria-label="Kurangi"
                                     >
                                         <Minus className="size-4" />
@@ -319,7 +321,7 @@ export default function Create({ tools, selectedToolId, scope, reasons = [], act
                                     <button
                                         type="button"
                                         onClick={() => setData('qty_replaced', qty + 1)}
-                                        className="flex w-11 items-center justify-center rounded-r-md border border-l-0 border-slate-300 bg-slate-50"
+                                        className="flex min-h-12 w-11 shrink-0 items-center justify-center rounded-r-md border border-l-0 border-slate-300 bg-slate-50"
                                         aria-label="Tambah"
                                     >
                                         <Plus className="size-4" />
@@ -335,9 +337,9 @@ export default function Create({ tools, selectedToolId, scope, reasons = [], act
                                         ? 'Diisi nanti dari Riwayat'
                                         : !tracked && data.actual_shot_count === ''
                                           ? 'Boleh kosong untuk tool lama'
-                                        : lifeUsage !== null
-                                          ? `${lifeUsage}% dari life time`
-                                          : 'Angka counter mesin'
+                                          : lifeUsage !== null
+                                            ? `${lifeUsage}% dari life time`
+                                            : 'Angka counter mesin'
                                 }
                             >
                                 <Input
@@ -355,7 +357,7 @@ export default function Create({ tools, selectedToolId, scope, reasons = [], act
                         </div>
 
                         {isReplace && (
-                            <label className="flex items-start gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm">
+                            <label className="flex min-h-11 items-start gap-2.5 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm">
                                 <input
                                     type="checkbox"
                                     checked={data.count_pending}
@@ -410,7 +412,7 @@ export default function Create({ tools, selectedToolId, scope, reasons = [], act
                 </Section>
 
                 <Section number={4} title="Tindakan">
-                    <div className="grid gap-2">
+                    <div className="grid grid-cols-1 gap-2">
                         {actions.map((action) => {
                             const Icon = ACTION_ICONS[action.value] ?? Hammer;
                             const active = data.action === action.value;
@@ -422,7 +424,7 @@ export default function Create({ tools, selectedToolId, scope, reasons = [], act
                                     onClick={() => setData('action', action.value)}
                                     aria-pressed={active}
                                     className={cn(
-                                        'flex items-center gap-3 rounded-lg border px-4 py-3 text-left transition',
+                                        'flex min-h-13 items-center gap-3 rounded-lg border px-4 py-3 text-left transition',
                                         active
                                             ? 'border-blue-600 bg-blue-50 ring-2 ring-blue-600'
                                             : 'border-slate-300 bg-white',
@@ -457,7 +459,7 @@ export default function Create({ tools, selectedToolId, scope, reasons = [], act
                         >
                             {insufficient ? (
                                 <p className="flex items-center gap-2 font-semibold">
-                                    <TriangleAlert className="size-4" /> Stok sistem hanya{' '}
+                                    <TriangleAlert className="size-4 shrink-0" /> Stok sistem hanya{' '}
                                     {formatInt(tool.current_stock)} pcs. Hubungi admin gudang.
                                 </p>
                             ) : (
@@ -485,7 +487,7 @@ export default function Create({ tools, selectedToolId, scope, reasons = [], act
 
                 <div
                     className={cn(
-                        'fixed inset-x-0 bottom-0 z-20 border-t border-slate-200 bg-white/95 px-4 py-3 backdrop-blur',
+                        'fixed inset-x-0 bottom-0 z-20 border-t border-slate-200 bg-white/95 px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] backdrop-blur',
                         isAdmin && 'lg:pl-64',
                     )}
                 >
@@ -494,6 +496,7 @@ export default function Create({ tools, selectedToolId, scope, reasons = [], act
                             <Button
                                 variant="outline"
                                 size="lg"
+                                className="min-h-11"
                                 onClick={() => setData('tool_id', '')}
                                 aria-label="Ganti item"
                             >
@@ -503,7 +506,7 @@ export default function Create({ tools, selectedToolId, scope, reasons = [], act
                         <Button
                             type="submit"
                             size="lg"
-                            className="flex-1"
+                            className="min-h-11 flex-1"
                             loading={processing}
                             disabled={!tool || insufficient}
                         >
@@ -622,7 +625,7 @@ function ReasonCombobox({ options, value, onChange, invalid }) {
                     onChange={handleInputChange}
                     placeholder="Cari alasan kerusakan (mis. Chipping, Broken, Lifetime)..."
                     className={cn(
-                        'h-12 w-full rounded-lg border bg-white pr-10 pl-10 text-sm transition placeholder:font-normal placeholder:text-slate-400 focus:outline-none',
+                        'h-12 w-full rounded-lg border bg-white pr-10 pl-10 text-base transition placeholder:font-normal placeholder:text-slate-400 focus:outline-none md:text-sm',
                         selected && !isFiltering ? 'font-bold text-slate-900' : 'font-normal text-slate-900',
                         invalid
                             ? 'border-red-500 ring-1 ring-red-500'
@@ -636,7 +639,7 @@ function ReasonCombobox({ options, value, onChange, invalid }) {
                         type="button"
                         onClick={handleClear}
                         aria-label="Hapus alasan kerusakan"
-                        className="absolute right-3 rounded p-1 text-slate-400 transition hover:bg-slate-100 hover:text-slate-600"
+                        className="absolute right-3 rounded p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-600"
                     >
                         <X className="size-4" />
                     </button>
@@ -661,7 +664,7 @@ function ReasonCombobox({ options, value, onChange, invalid }) {
                                         type="button"
                                         onClick={() => handleSelect(item.value)}
                                         className={cn(
-                                            'flex w-full items-center justify-between gap-3 px-3.5 py-2.5 text-left transition',
+                                            'flex min-h-11 w-full items-center justify-between gap-3 px-3.5 py-2.5 text-left transition',
                                             isSelected ? 'bg-blue-50/70' : 'hover:bg-slate-50',
                                         )}
                                     >
