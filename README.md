@@ -6,7 +6,10 @@ Digitalisasi sheet `control stock` pada `yahata tools (1).xlsx` menjadi aplikasi
 dashboard stok, transaksi IN/OUT, form kerusakan via QR Code, pelacakan **Life Time** tooling
 (per station, aktif setelah penggantian), import **Machine Result** dari sistem produksi,
 sinkronisasi master Excel, Stock Opname bulanan, akun Admin/PIC dengan persetujuan, notifikasi
-admin, dan audit log seluruh mutasi stok.
+admin, dan audit log seluruh mutasi stok. Tampilan responsif (PC & HP), bisa dibuka lewat SSO Superapps
+dan ditampilkan di dalam **YOS (Yahata Operations System)** sebagai modul TOOLING.
+
+**Versi online (sementara):** https://yahata-control-stock.onrender.com (hanya dari jaringan kantor).
 
 | Layer    | Teknologi |
 |----------|-----------|
@@ -85,9 +88,10 @@ Import master juga bisa dari terminal:
 |-------|---------|------------|
 | Live Stock Dashboard | `/` | KPI (Total, ORDER, SECURE, Excel Belum Lengkap), pencarian + filter, status stok & status Life berdampingan, indikator "X dari Y tool dilacak" |
 | Detail item | `/tools/{id}` | Breakdown 5 bulan (forecast vs actual), rantai rumus A–E, station & siklus life, aktivasi manual, histori transaksi & kerusakan, QR |
-| Transaksi IN/OUT | `/transactions/create`, `/transactions/{id}` | Form + preview stok sesudah & status; slip transaksi |
+| Transaksi IN (Penerimaan Barang) | `/transactions/in`, `/transactions/{id}` | Tanggal terima, Supplier/Vendor, No. PO/Surat Jalan, qty, catatan + preview stok sesudah; slip siap cetak. `/transactions/create` diarahkan ke sini |
+| Riwayat Transaksi IN | `/transactions/in/history` | Filter otomatis, rekap penerimaan, **export Excel** (`/transactions/in/history/export`) |
 | Form Kerusakan (QR) | `/damage-reports/create` | Operator, shift, qty, shot count, alasan, tindakan, pilih station (tool multi-station). `REPLACE_NEW` memotong stok + menutup siklus life |
-| Riwayat Kerusakan & slip | `/damage-reports`, `/damage-reports/{id}` | Filter, ringkasan per alasan, isi count tertunda, tinjau selisih negatif (admin), slip siap cetak |
+| Riwayat Kerusakan & slip | `/damage-reports`, `/damage-reports/{id}` | Filter, ringkasan per alasan, isi count tertunda, tinjau selisih negatif (admin), slip siap cetak, **export Excel** sesuai filter (`/damage-reports/export`) |
 | Pemakaian Life Time (Day) | `/tool-usages` | Input manual, batal/koreksi (PIC: milik sendiri ≤ 24 jam), riwayat per batch import, filter Day start–end |
 | Sinkronisasi Excel | `/sync` | (1) Import master + template, export control stock · (2) Import Machine Result · (3) Stock Opname bulanan |
 | Excel Belum Lengkap | `/import-issues` | Baris master yang ditahan karena kolom wajib kosong |
@@ -97,6 +101,8 @@ Import master juga bisa dari terminal:
 | Notifikasi admin | lonceng di header | Registrasi PIC baru, laporan kerusakan, count tertunda > 24 jam, selisih perlu ditinjau. Polling ±10 dtk (tab aktif) / 60 dtk (tab di belakang) |
 | REST API | `/api/v1/tools`, `/api/v1/tools/summary`, `/api/v1/tools/{id}` | Read-only, memakai `ToolingResource` yang sama. **Wajib kunci** `X-Superapps-Key` |
 | Superapps — pintu | `/sso#tiket=...` | SSO dari Superapps YFI, akun dicocokkan lewat `users.nik` (lihat `docs/SUPERAPPS.md`). Nonaktif selama `SSO_SECRET` kosong |
+| SSO ditolak | `/sso/ditolak` | NIK belum terdaftar/tidak aktif: sesi lama di browser diputus, hanya tampil peringatan + tautan registrasi (tidak pernah menampilkan dashboard akun lain) |
+| Mode tertanam (YOS) | `/sso?embed=1` | Tampil di iframe YOS tanpa sidebar, logo, akun & tombol Keluar sendiri. Klik fitur lain → Control Stock penuh terbuka di tab utama. Hanya origin di `EMBED_ALLOWED_ORIGINS` yang boleh menanam (CSP `frame-ancestors`) |
 | Superapps — jendela | `/api/v1/superapps/dashboard` | Angka ringkasan dashboard untuk Superapps (kunci API + filter IP + throttle). Nonaktif (503) selama `SUPERAPPS_API_KEY` kosong |
 
 ---
@@ -206,7 +212,7 @@ app/
 │   │                      DamageReport, ExcelSync, StockOpname, ImportIssue, AuditLog, QrLabel, Notification, Sso,
 │   │                      Api/ToolingApi, Api/SuperappsDashboard
 │   ├── Middleware/        HandleInertiaRequests, EnsureAccountIsUsable, EnsureUserIsAdmin,
-│   │                      RestrictToOfficeNetwork, AuthenticateSuperapps
+│   │                      RestrictToOfficeNetwork, UseClientIpHeader, AllowEmbedding, AuthenticateSuperapps
 │   ├── Requests/          Form Request + pesan validasi Bahasa Indonesia
 │   └── Resources/         ToolingResource, StockTransactionResource, DamageReportResource, ToolUsageLogResource
 ├── Imports/               ControlStockSheetImport, ToolingMasterImport, MachineResultImport, StockOpnameImport (+Sheet)
@@ -223,10 +229,11 @@ resources/js/
 ├── Components/            ui, StatusBadge, KpiCard, LifeBar, StationPanel, UsageForm, UsageLogTable, UsageImportReview,
 │                          DamageShotCount, ShotCountCompare, AdminNotifications, PinInput, ToolCombobox, ...
 ├── Layouts/               AppLayout (sidebar admin), PicLayout (portal PIC), MobileLayout (form QR)
-├── Pages/                 Auth/{Login,Register,ChangePin}, Accounts, Dashboard, Tools/Show, Transactions/{Create,Show},
+├── Pages/                 Auth/{Login,Register,ChangePin,Sso,SsoRejected}, Accounts, Dashboard, Tools/Show,
+│                          Transactions/{InCreate,InHistory,Show},
 │                          DamageReports/{Create,Index,Show}, ToolUsages, Sync, ImportIssues, AuditLog, QrLabels,
 │                          Pic/{Dashboard,Tool}
-└── lib/                   format, urls, storage, life, shotCount, usageAnomaly, adminFeed
+└── lib/                   format, urls, storage, life, shotCount, usageAnomaly, adminFeed, embed
 tests/                     Unit (rumus vs Excel), Feature (stok, akun, notifikasi, import, life, shot count, multi-station)
 ```
 
@@ -249,7 +256,9 @@ backup harian lewat GitHub Actions (`.github/workflows/db-backup.yml`, simpan 90
 | `Dockerfile`, `docker/start.sh` | Image server: build React → PHP 8.3 + Apache; saat start: cache config, `migrate`, Apache |
 | `render.yaml` | Blueprint Render (variabel non-rahasia; rahasia diisi di dashboard) |
 | `config/office.php`, `RestrictToOfficeNetwork` | Hanya IP jaringan kantor yang boleh membuka halaman web |
-| `config/services.php` | `SSO_SECRET`, `SUPERAPPS_API_KEY`, `SUPERAPPS_ALLOWED_IPS` |
+| `config/services.php` | `SSO_SECRET`, `SUPERAPPS_API_KEY`, `SUPERAPPS_ALLOWED_IPS`, `EMBED_ALLOWED_ORIGINS` |
+| `UseClientIpHeader` | Membaca IP asli pengunjung dari `CF-Connecting-IP` (Render ada di belakang Cloudflare) |
+| `AllowEmbedding` | Header CSP `frame-ancestors`: hanya `'self'` + `EMBED_ALLOWED_ORIGINS` yang boleh menampilkan sistem ini di iframe |
 
 Variabel `.env` baru:
 
@@ -265,6 +274,10 @@ SSO_SECRET=                        # min. 32 karakter; dev ≠ produksi; jangan 
 SUPERAPPS_API_KEY=                 # min. 32 karakter; beda dari SSO_SECRET
 SUPERAPPS_ALLOWED_IPS=             # IP server Superapps (kosong = belum dibatasi)
 
+# Mode tertanam di YOS (iframe)
+EMBED_ALLOWED_ORIGINS=             # alamat YOS/Superapps yang boleh menanam halaman ini; koma untuk >1
+SESSION_SAME_SITE=                 # "none" selama YOS & sistem ini beda domain; hapus setelah satu domain PT
+
 # Hosting: sesi & cache di database (disk Render gratis tidak permanen)
 SESSION_DRIVER=database
 CACHE_STORE=database
@@ -279,12 +292,48 @@ php artisan sso:tiket 90011                                                     
 
 > `AdminUserSeeder` berisi password contoh — **hanya untuk laptop development**, jangan dijalankan ke server online.
 
-## 11. Rencana berikutnya
+### Setelah merge ke `main`: pastikan Render ikut ter-update
 
+`render.yaml` memakai `autoDeploy: true`, tetapi pernah terjadi kode sudah di `main` namun Render masih
+menjalankan versi lama. Setelah setiap merge:
+
+1. Buka dashboard Render → service `yahata-control-stock` → tab **Events**, tunggu deploy commit terbaru selesai (*Live*).
+2. Jika tidak ada deploy baru: **Manual Deploy → Deploy latest commit**.
+3. Cek langsung di versi online, sebaiknya lewat halaman/route yang hanya ada di kode baru
+   (contoh: `curl -I https://yahata-control-stock.onrender.com/sso/ditolak` → harus `200`, bukan `404`).
+4. Migration berjalan otomatis saat container start (`docker/start.sh`); cek log Render bila ada error migrasi.
+
+## 11. Alur kerja tim (Git & GitHub)
+
+1. **Selalu ambil versi terbaru sebelum mulai kerja:** `git checkout main && git pull`.
+2. **Satu fitur = satu branch**, nama dengan awalan pembuat: `ubai/<nama-fitur>`, `ilhan/<nama-fitur>`.
+   Jangan commit langsung ke `main`.
+3. Sebelum push: `php vendor/bin/phpunit` dan `npm run build` harus lolos.
+4. Buka **Pull Request** ke `main`, minta satu anggota lain mengecek, lalu merge.
+   Bila ada konflik, merge `main` ke branch fitur dan selesaikan di sana.
+5. Setelah merge: hapus branch fitur di GitHub & lokal, lalu cek deploy Render (lihat atas).
+6. Pesan commit dalam Bahasa Indonesia, singkat, menjelaskan *apa* yang berubah. Commit hanya atas nama pembuatnya sendiri.
+7. **Jangan pernah force-push ke `main`** kecuali disepakati bersama (riwayat semua anggota ikut berubah).
+   Setelah force-push, semua anggota wajib `git fetch && git reset --hard origin/main` di `main`
+   agar commit lama tidak ter-push kembali.
+8. **Jangan commit rahasia**: `.env`, `SSO_SECRET`, `SUPERAPPS_API_KEY`, password database Neon. Rahasia hanya diisi
+   di dashboard Render dan dikirim lewat pesan pribadi. Bila bocor: ganti nilainya (lihat `docs/DEPLOY.md`).
+9. Migration baru boleh, **migration lama jangan diubah** (sudah dijalankan di database online).
+   Kolom baru dibuat `nullable` atau dengan nilai default agar data lama tetap valid.
+10. Setiap ada menu/route/variabel `.env` baru, **perbarui README ini** di PR yang sama.
+
+## 12. Rencana berikutnya
+
+**Segera**
+- Pastikan `EMBED_ALLOWED_ORIGINS` (alamat YOS) dan `SESSION_SAME_SITE=none` sudah terisi di Render agar mode tertanam berjalan di YOS online.
+- Isi `SUPERAPPS_ALLOWED_IPS` setelah tim Superapps memberi IP servernya.
+- Uji di HP para PIC: Form Kerusakan, Riwayat Kerusakan, Pemakaian Life Time (tampilan responsif).
+- Ganti password akun admin bawaan di server online bila belum.
+
+**Berikutnya**
 - Fase 3: UX PC station ruang tooling (scanner USB, layar setelah kirim laporan, auto-logout saat idle).
 - Fase 4: input count dari HP (kamera + HTTPS).
-- Fase 5: aplikasi Superapps YFI (proyek terpisah) — sisi tooling (SSO `/sso` + API ringkasan) sudah siap, tinggal mengisi kunci.
+- Fase 5: aplikasi Superapps YFI (proyek terpisah) — sisi tooling (SSO `/sso`, `/sso/ditolak`, mode tertanam, API ringkasan) sudah siap, tinggal mengisi kunci.
 - Ditunda: aturan life untuk Regrind/Repair, ORDER berdasarkan lead time, peringatan mesin yang belum diimport, tampilan per mesin.
 - Enkripsi file backup database dengan kata sandi.
 - IP statis dari ISP kantor + domain/subdomain PT untuk produksi (lihat `docs/DEPLOY.md` Tahap 9).
-- Isi `SUPERAPPS_ALLOWED_IPS` setelah tim Superapps memberi IP servernya.
