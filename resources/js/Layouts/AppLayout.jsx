@@ -13,6 +13,7 @@ import {
     QrCode,
     ReceiptText,
     ScanLine,
+    Table2,
     UserCog,
     X,
 } from 'lucide-react';
@@ -33,7 +34,14 @@ const NAV_SECTIONS = [
                 label: 'Dashboard Stok',
                 icon: LayoutDashboard,
                 adminOnly: true,
-                isActive: (path) => path === '/' || path.startsWith('/tools'),
+                isActive: (path) => path === '/',
+            },
+            {
+                href: '/control-stock',
+                label: 'Tabel Control Stock',
+                icon: Table2,
+                adminOnly: true,
+                isActive: (path) => path.startsWith('/control-stock') || path.startsWith('/tools'),
             },
             {
                 href: '/audit-log',
