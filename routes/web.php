@@ -76,8 +76,9 @@ Route::middleware(['auth', 'account.usable'])->group(function () {
             ->whereNumber('damageReport')
             ->name('damage-reports.review');
 
-        // Module 1 — Live Stock Control Dashboard
-        Route::get('/', DashboardController::class)->name('dashboard');
+        // Module 1 — Live Stock Control Dashboard & Tabel Control Stock
+        Route::get('/', [DashboardController::class, 'index'])->name('dashboard');
+        Route::get('/control-stock', [DashboardController::class, 'table'])->name('control-stock.index');
         Route::get('/tools/{tool}', [ToolController::class, 'show'])
             ->whereNumber('tool')
             ->name('tools.show');
