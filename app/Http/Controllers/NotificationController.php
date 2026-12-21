@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Enums\UserStatus;
+use App\Models\ToolImportIssue;
 use App\Models\User;
 use App\Services\ShotCountService;
 use Illuminate\Http\JsonResponse;
@@ -28,6 +29,7 @@ class NotificationController extends Controller
         return response()->json([
             'unread_count' => $user->unreadNotifications()->count(),
             'pending_accounts' => User::query()->where('status', UserStatus::Pending)->count(),
+            'import_issues' => ToolImportIssue::query()->count(),
             'items' => $user->notifications()
                 ->latest()
                 ->limit(self::FEED_LIMIT)

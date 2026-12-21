@@ -3,6 +3,7 @@
 namespace App\Http\Middleware;
 
 use App\Enums\UserStatus;
+use App\Models\ToolImportIssue;
 use App\Models\User;
 use Illuminate\Http\Request;
 use Inertia\Middleware;
@@ -47,6 +48,10 @@ class HandleInertiaRequests extends Middleware
                 // Badge "menunggu persetujuan" di menu admin.
                 'pending_accounts' => fn (): int => $user?->isAdmin()
                     ? User::query()->where('status', UserStatus::Pending)->count()
+                    : 0,
+                // Badge baris master Excel yang belum lengkap (menu Excel Belum Lengkap).
+                'import_issues' => fn (): int => $user?->isAdmin()
+                    ? ToolImportIssue::query()->count()
                     : 0,
             ],
             // Mode tertanam di Superapps/YOS: sidebar, logo & tombol keluar disembunyikan.

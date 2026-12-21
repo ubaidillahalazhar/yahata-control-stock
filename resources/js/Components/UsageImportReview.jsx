@@ -120,7 +120,7 @@ export default function UsageImportReview({ preview, onClose }) {
                 <Notice tone="amber">
                     Ada {formatInt(preview.other_inputs.rows)} input pemakaian lain (manual / template lama, total{' '}
                     {formatInt(preview.other_inputs.total_qty)} pcs) sejak {preview.start_label} untuk {formatInt(preview.other_inputs.tools)}{' '}
-                    tool yang sama. Input itu <b>tidak ikut diganti</b> — cek di Riwayat Pemakaian agar tidak terhitung
+                    tool yang sama. Input itu <b>tidak ikut diganti</b> — cek di menu Life Time Tool agar tidak terhitung
                     dobel.
                 </Notice>
             )}

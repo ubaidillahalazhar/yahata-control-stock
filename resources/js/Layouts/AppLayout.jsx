@@ -44,6 +44,13 @@ const NAV_SECTIONS = [
                 isActive: (path) => path.startsWith('/control-stock') || path.startsWith('/tools'),
             },
             {
+                href: '/tool-usages',
+                label: 'Life Time Tool',
+                icon: Gauge,
+                adminOnly: true,
+                isActive: (path) => path.startsWith('/tool-usages'),
+            },
+            {
                 href: '/audit-log',
                 label: 'Audit Log Stok',
                 icon: History,
@@ -53,7 +60,7 @@ const NAV_SECTIONS = [
         ],
     },
     {
-        title: 'Transaksi',
+        title: 'Stok Masuk',
         items: [
             {
                 href: '/transactions/in',
@@ -69,6 +76,11 @@ const NAV_SECTIONS = [
                 adminOnly: true,
                 isActive: (path) => path.startsWith('/transactions/in/history'),
             },
+        ],
+    },
+    {
+        title: 'Kerusakan',
+        items: [
             {
                 href: '/damage-reports/create',
                 label: 'Form Kerusakan (QR)',
@@ -81,17 +93,10 @@ const NAV_SECTIONS = [
                 icon: ClipboardList,
                 isActive: (path) => path.startsWith('/damage-reports') && path !== '/damage-reports/create',
             },
-            {
-                href: '/tool-usages',
-                label: 'Riwayat Pemakaian Life Time (Day)',
-                icon: Gauge,
-                adminOnly: true,
-                isActive: (path) => path.startsWith('/tool-usages'),
-            },
         ],
     },
     {
-        title: 'Master Data',
+        title: 'Data & Label',
         items: [
             {
                 href: '/sync',
@@ -105,6 +110,8 @@ const NAV_SECTIONS = [
                 label: 'Excel Belum Lengkap',
                 icon: FileWarning,
                 adminOnly: true,
+                badgeKey: 'import_issues',
+                badgeTitle: 'baris Excel belum lengkap',
                 isActive: (path) => path.startsWith('/import-issues'),
             },
             {
@@ -126,6 +133,7 @@ const NAV_SECTIONS = [
                 icon: UserCog,
                 adminOnly: true,
                 badgeKey: 'pending_accounts',
+                badgeTitle: 'akun menunggu persetujuan',
                 isActive: (path) => path.startsWith('/accounts'),
             },
         ],
@@ -242,7 +250,7 @@ export default function AppLayout({ title, subtitle, actions, children }) {
                                         {section.title}
                                     </p>
                                     <ul className="space-y-1">
-                                        {section.items.map(({ href, label, icon: Icon, isActive, badgeKey }) => {
+                                        {section.items.map(({ href, label, icon: Icon, isActive, badgeKey, badgeTitle }) => {
                                             const active = isActive(path);
                                             // Admin: angka badge ikut diperbarui polling notifikasi.
                                             const badge = badgeKey
@@ -265,7 +273,7 @@ export default function AppLayout({ title, subtitle, actions, children }) {
                                                         {badge > 0 && (
                                                             <span
                                                                 className="rounded-full bg-amber-500 px-1.5 py-0.5 text-[10px] leading-none font-extrabold text-slate-950"
-                                                                title={`${badge} akun menunggu persetujuan`}
+                                                                title={`${badge} ${badgeTitle}`}
                                                             >
                                                                 {badge}
                                                             </span>
