@@ -186,11 +186,11 @@ export default function Index({ stats }) {
 
                         <ul className="space-y-1 rounded-md bg-slate-50 p-3 text-xs text-slate-600">
                             <li>
-                                • Upsert berdasarkan <b>Tools Name YES</b> (kolom H): master, Life Time, Lead Time & 5
+                                • Upsert berdasarkan <b>Tools Name YES</b>: master, Life Time, Lead Time & 5
                                 bulan Forecast.
                             </li>
                             <li>
-                                • Item baru memakai <b>Current Stock</b> (K) sebagai stok awal dan tercatat di Audit
+                                • Item baru memakai <b>Current Stock</b> sebagai stok awal dan tercatat di Audit
                                 Log.
                             </li>
                             <li>
@@ -206,7 +206,7 @@ export default function Index({ stats }) {
                                 className="mt-0.5 size-4"
                             />
                             <span>
-                                <b>Samakan juga Current Stock item lama dengan kolom K Excel</b>
+                                <b>Samakan juga Current Stock item lama dengan Excel</b>
                                 <span className="block text-xs text-amber-800">
                                     Selisih dicatat sebagai OPNAME_ADJUST.
                                 </span>
@@ -269,6 +269,17 @@ export default function Index({ stats }) {
                                             .map((month, index) => formatMonth(month, `Bln ${index + 1}`))
                                             .join(' · ')}
                                     </b>
+                                </p>
+                            )}
+                            {importResult.monthly_records > 0 && (
+                                <p className="mt-3 text-xs text-slate-600">
+                                    Rekap IN/OUT <b>{formatMonth(importResult.forecast_months[0])}</b> tersimpan untuk{' '}
+                                    <b>{formatInt(importResult.monthly_records)}</b> tool (stok tidak berubah).
+                                </p>
+                            )}
+                            {importResult.without_rack > 0 && (
+                                <p className="mt-3 text-xs font-semibold text-amber-800">
+                                    {formatInt(importResult.without_rack)} tool masuk dengan catatan “Rak belum diisi”.
                                 </p>
                             )}
                             <MessageList tone="warning" title="Peringatan" items={importResult.warnings} />

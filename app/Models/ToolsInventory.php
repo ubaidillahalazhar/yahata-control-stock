@@ -32,6 +32,8 @@ use Illuminate\Support\Carbon;
  * @property array<int, float> $forecasts
  * @property array<int, string|null>|null $forecast_months
  * @property int $lead_time_days
+ * @property string|null $supplier_name
+ * @property float|null $price
  */
 class ToolsInventory extends Model
 {
@@ -55,6 +57,8 @@ class ToolsInventory extends Model
         'forecasts',
         'forecast_months',
         'lead_time_days',
+        'supplier_name',
+        'price',
     ];
 
     /** Cache hasil kalkulasi per instance (direset setiap kali model disimpan). */
@@ -70,6 +74,7 @@ class ToolsInventory extends Model
             'life_started_at' => 'datetime',
             'stations_customized' => 'boolean',
             'lead_time_days' => 'integer',
+            'price' => 'float',
             'forecasts' => 'array',
             'forecast_months' => 'array',
         ];
@@ -115,6 +120,12 @@ class ToolsInventory extends Model
     public function stations(): HasMany
     {
         return $this->hasMany(ToolStation::class, 'tool_id')->orderBy('position')->orderBy('id');
+    }
+
+    /** Rekap bulanan dari Excel master (catatan saja, tidak mengubah stok). */
+    public function monthlyRecords(): HasMany
+    {
+        return $this->hasMany(ToolMonthlyRecord::class, 'tool_id')->orderByDesc('period');
     }
 
     public function usageLogs(): HasMany

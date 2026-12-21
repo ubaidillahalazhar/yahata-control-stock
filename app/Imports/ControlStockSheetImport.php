@@ -11,7 +11,7 @@ use PhpOffice\PhpSpreadsheet\Reader\IReadFilter;
 use PhpOffice\PhpSpreadsheet\RichText\RichText;
 
 /**
- * Membaca sheet "control stock" mentah (kolom A..AN), termasuk 2 baris header.
+ * Membaca sheet "control stock" mentah (kolom A..DE), termasuk 2 baris header.
  *
  * Sel berformula tidak dihitung ulang: yang diambil adalah nilai cache terakhir dari Excel,
  * sehingga import cepat & tidak gagal karena rumus yang tidak didukung PhpSpreadsheet.
@@ -19,18 +19,18 @@ use PhpOffice\PhpSpreadsheet\RichText\RichText;
  */
 class ControlStockSheetImport implements OnEachRow, WithColumnLimit, WithReadFilter
 {
-    public const LAST_COLUMN = 'AN';
+    public const LAST_COLUMN = 'DE';
 
     /** @var array<int, array<int, mixed>> nomor baris Excel (1-based) => [indeks kolom 0-based => nilai] */
     public array $rows = [];
 
-    /** Batasi iterasi per baris sampai kolom AN (bukan sampai kolom terakhir sheet, bisa XFD). */
+    /** Batasi iterasi per baris sampai kolom DE (bukan sampai kolom terakhir sheet, bisa XFD). */
     public function endColumn(): string
     {
         return self::LAST_COLUMN;
     }
 
-    /** Sel di kanan kolom AN tidak dimuat sama sekali. */
+    /** Sel di kanan kolom DE tidak dimuat sama sekali. */
     public function readFilter(): IReadFilter
     {
         return new ColumnLimitReadFilter(self::LAST_COLUMN);

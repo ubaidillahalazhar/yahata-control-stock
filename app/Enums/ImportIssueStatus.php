@@ -10,7 +10,7 @@ enum ImportIssueStatus: string
     /** Tool sudah ada → tabel utama tetap memakai data lama, update dari Excel ditahan. */
     case UpdateHeld = 'UPDATE_HELD';
 
-    /** Baris duplikat tidak lengkap; baris lain dengan Tools Name YES sama yang lengkap sudah dipakai. */
+    /** Hanya untuk data import lama. Sekarang semua baris dengan nama dobel ditahan sebagai NewHeld / UpdateHeld. */
     case Duplicate = 'DUPLICATE';
 
     public function label(): string

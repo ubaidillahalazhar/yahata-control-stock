@@ -161,7 +161,7 @@ Seluruh rumus dihitung terpusat di service ini dan diekspos lewat `app/Http/Reso
 |---|-------|-------|--------------|
 | 1 | R `forecast_avg` | `ROUND(AVERAGEIF(M3:Q3,">0"),0)` | rata-rata bulan ke-1..5 yang > 0, dibulatkan 0 desimal; semua 0 → 0 |
 | 2 | S..W `monthly_need` | `ROUND(M3/$L3,2)` | `excelRound(qty / life_time, 2)` |
-| 3 | X..AB `monthly_balance` | `ROUND(K3-$S3,2)` | `excelRound(stock - need, 2)` |
+| 3 | X..AB `monthly_balance` | `ROUND(K3-S3,2)`, lalu `ROUND(X3-T3,2)` … | kumulatif: `excelRound(sisa bulan lalu - need, 2)` |
 | 4 | AC `tooling_need_a` | `ROUND(R3/L3,2)` | `excelRound(avg / life_time, 2)` |
 | 5 | AD `safety_stock_lead_time_b` | `ROUNDUP((AC3/20)*AN3,0)` | `excelRoundUp((A / 20) * lead_time)` |
 | 6 | AE `safety_stock_fluct_c` | `AC3*20%` | `A * 0.2` |
@@ -182,6 +182,13 @@ nilai cache Excel asli untuk 37 baris × 14 kolom kalkulasi (`tests/Fixtures/con
 - **Import master ketat**: kolom wajib C–Q (mesin, step, tools name, **Yes Name**, part name, tools name YES, rak, part no,
   stok, life time, forecast). Baris tidak lengkap tidak masuk tabel utama, tetapi ditahan di **Excel Belum Lengkap**.
   Item lama dengan baris baru yang tidak lengkap tetap memakai data lama ("Update Excel ditahan"). Kosong ≠ 0.
+- **Forecast** kosong atau 0 di kelima bulan → baris ditahan (Min Stock & status tidak bisa dihitung), kedua format.
+- **Baris tanpa Tools Name dan Tools Name YES** diabaikan; jumlahnya ditulis di peringatan hasil import.
+- **Tools Name YES dobel** → semua baris dengan nama itu ditahan, disertai nomor baris pasangannya.
+- **Format baru (Des 2026, "CONTROL STOCK TOOLING")**: kolom dicari dari nama header. Yes Name tidak ada, Rack Location
+  boleh kosong ("Rak belum diisi"), Step dari kode `N#` di Tools Name; bila berbeda dari Tools Name YES baris ditahan.
+  Supplier & Price ikut tersimpan; Beginning Book dan IN/OUT per tanggal masuk `tool_monthly_records` (rekap per bulan,
+  **tidak mengubah stok**). PR/PO belum diimpor. File ber-password ditolak. Sel error Excel (`#REF!`, `#N/A`) di kolom wajib / forecast ditahan (kedua format).
 - **AF**: header Excel menulis `< 500.000`, tetapi rumus aktual `<= 400000`. Yang dipakai rumus aktual.
 - **Forecast teks** (`'0'` di kolom M/Q) di-cast ke angka. **Step / nama** di-trim (data mentah berisi trailing space).
 - **Semua forecast 0** → Excel `#DIV/0!`, sistem `0`. **Life Time 0** ditolak saat import.

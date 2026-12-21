@@ -65,7 +65,7 @@ const COLUMNS = [
     { key: 'status_info', label: 'Status Stok', excel: 'AI', align: 'center' },
     { key: 'life_usage_percent', label: 'Life Time', excel: 'L', align: 'left', title: 'Pemakaian life time sejak tool terakhir diganti' },
     { key: 'life_status', label: 'Status Life Time', excel: '≥80%', align: 'center', title: 'ORDER bila pemakaian life ≥ 80%' },
-    { key: 'price', label: 'Price', align: 'right', sortable: false },
+    { key: 'price', label: 'Price', align: 'right' },
     { key: 'supplier_name', label: 'Nama Supplier', align: 'left' },
     { key: 'rack_location', label: 'Rak', excel: 'I', align: 'left' },
 ];
@@ -128,7 +128,7 @@ export default function Index({ tools, forecastMonths, lastUpdatedAt, heldToolId
                     tool.part_name,
                     tool.yes_name,
                     tool.supplier_name,
-                    tool.rack_location,
+                    tool.rack_location || 'Rak belum diisi',
                 ]
                     .filter(Boolean)
                     .join(' ')
@@ -499,7 +499,7 @@ function ToolRow({ tool, held, onTransaction }) {
                 </Link>
                 {held && (
                     <Link
-                        href="/import-issues?status=UPDATE_HELD"
+                        href="/import-issues"
                         className="mt-0.5 flex items-center gap-1 text-[11px] font-semibold text-amber-700 hover:underline"
                         title="Baris tool ini di Excel terakhir belum lengkap — data yang tampil adalah data lama"
                     >
@@ -540,12 +540,18 @@ function ToolRow({ tool, held, onTransaction }) {
             <td className="px-3 py-2 text-center whitespace-nowrap">
                 <StatusBadge status={tool.life_status} />
             </td>
-            <td className={numberCell} />
+            <td className={numberCell}>{tool.price === null ? '—' : `Rp ${formatNumber(tool.price, { max: 2 })}`}</td>
             <td className="min-w-36 max-w-56 px-3 py-2 wrap-break-word">{tool.supplier_name || '—'}</td>
             <td className="px-3 py-2 whitespace-nowrap">
-                <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-xs font-semibold text-slate-700">
-                    {tool.rack_location ?? '—'}
-                </span>
+                {tool.rack_location ? (
+                    <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-xs font-semibold text-slate-700">
+                        {tool.rack_location}
+                    </span>
+                ) : (
+                    <span className="rounded bg-amber-100 px-1.5 py-0.5 text-xs font-semibold text-amber-800">
+                        Rak belum diisi
+                    </span>
+                )}
             </td>
             <td className="px-3 py-2 whitespace-nowrap">
                 <div className="flex items-center justify-center gap-1">

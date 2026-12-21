@@ -65,7 +65,12 @@ class MasterToolingTemplateExport implements FromArray, WithEvents, WithStrictNu
     private static function formulas(int $r): array
     {
         $need = array_map(fn (string $col): string => "=ROUND({$col}{$r}/\$L{$r}, 2)", ['M', 'N', 'O', 'P', 'Q']);
-        $balance = array_map(fn (string $col): string => "=ROUND(\$K{$r}-{$col}{$r}, 2)", ['S', 'T', 'U', 'V', 'W']);
+        // Kumulatif: bulan ke-1 dari stok (K), berikutnya dari sisa bulan sebelumnya.
+        $balance = array_map(
+            fn (string $from, string $need): string => "=ROUND({$from}{$r}-{$need}{$r}, 2)",
+            ['K', 'X', 'Y', 'Z', 'AA'],
+            ['S', 'T', 'U', 'V', 'W'],
+        );
 
         return [
             "=ROUND(AVERAGEIF(M{$r}:Q{$r},\">0\"), 0)",       // R  Forecast Average
