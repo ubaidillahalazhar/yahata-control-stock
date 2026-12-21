@@ -127,7 +127,7 @@ export default function Tools({ tools = [], defaultMachine = '' }) {
                                         Mesin: <b className="text-slate-700">{tool.machine_name || '—'}</b>
                                     </span>
                                     <span>
-                                        Rak: <b className="text-slate-700">{tool.rack_location || '—'}</b>
+                                        Rak: <b className="text-slate-700">{tool.rack_location || 'belum diisi'}</b>
                                     </span>
                                     {tool.step && (
                                         <span>

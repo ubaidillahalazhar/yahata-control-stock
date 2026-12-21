@@ -95,7 +95,7 @@ class ImportIssuesTest extends TestCase
     }
 
     #[Test]
-    public function blank_is_not_zero_for_stock_and_forecast(): void
+    public function blank_is_not_zero_for_stock_and_forecast_needs_at_least_one_month(): void
     {
         $this->import([
             $this->row('STOCK ZERO', ['K' => 0]),
@@ -107,7 +107,7 @@ class ImportIssuesTest extends TestCase
         ]);
 
         $this->assertEqualsCanonicalizing(
-            ['STOCK ZERO', 'FORECAST ZERO', 'ONE MONTH'],
+            ['STOCK ZERO', 'ONE MONTH'],
             ToolsInventory::query()->pluck('tools_name_yes')->all(),
         );
 
@@ -117,7 +117,43 @@ class ImportIssuesTest extends TestCase
 
         $this->assertSame(['current_stock' => 'kosong'], $problems['STOCK BLANK']);
         $this->assertSame(['forecasts' => 'kosong semua (5 bulan)'], $problems['FORECAST BLANK']);
+        $this->assertSame(['forecasts' => 'belum ada (0 semua, 5 bulan)'], $problems['FORECAST ZERO']);
         $this->assertSame(['current_stock' => 'tidak boleh negatif', 'life_time' => 'bukan angka'], $problems['BAD NUMBERS']);
+    }
+
+    #[Test]
+    public function rows_without_any_tool_name_are_ignored_and_counted(): void
+    {
+        $result = $this->import([
+            $this->row('TOOL OK'),
+            $this->row('X', ['E' => null, 'H' => null]),
+            $this->row('X', ['H' => null]),
+        ]);
+
+        $this->assertSame([2, 1, 1], [$result['total_rows'], $result['created'], $result['held_new']]);
+        $this->assertSame('1 baris tanpa Tools Name dan Tools Name YES diabaikan (bukan data tool).', $result['warnings'][0]);
+    }
+
+    #[Test]
+    public function every_row_sharing_a_tools_name_yes_is_held(): void
+    {
+        $this->import([$this->row('LAMA', ['K' => 7])]);
+
+        $result = $this->import([
+            $this->row('DOBEL', ['K' => 1]),
+            $this->row('TOOL OK'),
+            $this->row(' DOBEL ', ['K' => 5]),
+            $this->row('LAMA', ['L' => 111]),
+            $this->row('LAMA', ['J' => null]),
+        ]);
+
+        $this->assertSame([1, 0, 2, 2], [$result['created'], $result['updated'], $result['held_new'], $result['held_update']]);
+        $this->assertEqualsCanonicalizing(['LAMA', 'TOOL OK'], ToolsInventory::query()->pluck('tools_name_yes')->all());
+        $this->assertSame(200000, ToolsInventory::query()->where('tools_name_yes', 'LAMA')->value('life_time'));
+
+        $reasons = ToolImportIssue::query()->orderBy('excel_row')->get()
+            ->map(fn (ToolImportIssue $issue): string => collect($issue->problems)->firstWhere('field', 'tools_name_yes')['reason'])->all();
+        $this->assertSame(['dobel dengan baris 5', 'dobel dengan baris 3', 'dobel dengan baris 7', 'dobel dengan baris 6'], $reasons);
     }
 
     #[Test]
@@ -186,9 +222,15 @@ class ImportIssuesTest extends TestCase
 
         $this->get('/import-issues')->assertOk()->assertInertia(fn ($page) => $page
             ->component('ImportIssues/Index')
-            ->where('counts.total', 2)
-            ->has('issues', 2));
-
-        $this->get('/import-issues?field=yes_name')->assertInertia(fn ($page) => $page->has('issues', 1));
+            ->has('issues', 2)
+            ->has('issues.0', fn ($issue) => $issue
+                ->where('excel_row', 3)
+                ->where('no', '1')
+                ->where('tools_name_yes', 'X')
+                ->where('machine_name', 'BF-01')
+                ->where('part_no', '983951')
+                ->where('problems.0.label', 'Yes Name')
+                ->where('problems.0.reason', 'kosong')
+                ->etc()));
     }
 }

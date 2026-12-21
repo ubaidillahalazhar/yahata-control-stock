@@ -76,9 +76,11 @@ export default function Show({
         ['Yes Name', tool.yes_name],
         ['Part Name', tool.part_name],
         ['Part No.', tool.part_no],
-        ['Rack Location', tool.rack_location],
+        ['Rack Location', tool.rack_location || 'Rak belum diisi'],
         ['Life Time (L)', `${formatInt(tool.life_time)} pcs`],
         ['Lead Time Order (AN)', `${formatInt(tool.lead_time_days)} hari`],
+        ['Supplier', tool.supplier_name],
+        ['Price', tool.price === null ? null : `Rp ${formatNumber(tool.price, { max: 2 })}`],
     ];
 
     const chain = [
@@ -151,7 +153,7 @@ export default function Show({
     return (
         <AppLayout
             title={tool.tools_name_yes}
-            subtitle={`${tool.tools_name} · ${tool.machine_name ?? '—'} · Rak ${tool.rack_location ?? '—'}`}
+            subtitle={`${tool.tools_name} · ${tool.machine_name ?? '—'} · ${tool.rack_location ? `Rak ${tool.rack_location}` : 'Rak belum diisi'}`}
             actions={
                 <>
                     <Button as={Link} href="/" variant="ghost" size="sm">
@@ -360,7 +362,7 @@ export default function Show({
                                 format={(v) => formatDecimal(v)}
                             />
                             <MonthRow
-                                label="Balanced Stock (X..AB)"
+                                label="Balanced Stock kumulatif (X..AB)"
                                 values={tool.monthly_balance}
                                 format={(v) => formatDecimal(v)}
                                 highlightNegative

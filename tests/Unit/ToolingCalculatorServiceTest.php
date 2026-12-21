@@ -35,6 +35,13 @@ class ToolingCalculatorServiceTest extends TestCase
             (int) $input['lead_time_days'],
         );
 
+        // Balance di file lama: K - need tiap bulan. Sejak Des 2026 kumulatif (sisa bulan lalu - need).
+        $balance = $input['current_stock'];
+
+        foreach ($expected['monthly_need'] as $i => $need) {
+            $expected['monthly_balance'][$i] = $balance = round($balance - $need, 2);
+        }
+
         foreach ($expected as $key => $value) {
             if (is_array($value)) {
                 $this->assertCount(count($value), $result[$key], $key);
@@ -91,6 +98,14 @@ class ToolingCalculatorServiceTest extends TestCase
         $this->assertSame(0, $calc->calculate(1, 400001, [0, 1, 1, 1, 1], 30)['safety_stock_add_d']);
         // Header Excel "< 500.000" TIDAK dipakai: 450.000 tetap 0 sesuai rumus aktual.
         $this->assertSame(0, $calc->calculate(1, 450000, [0, 1, 1, 1, 1], 30)['safety_stock_add_d']);
+    }
+
+    #[Test]
+    public function monthly_balance_is_cumulative_and_shows_when_stock_runs_out(): void
+    {
+        $result = (new ToolingCalculatorService)->calculate(2, 100000, array_fill(0, 5, 80000), 30);
+
+        $this->assertSame([1.2, 0.4, -0.4, -1.2, -2.0], $result['monthly_balance']);
     }
 
     #[Test]

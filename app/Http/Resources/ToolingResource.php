@@ -38,6 +38,9 @@ class ToolingResource extends JsonResource
             'current_stock' => $currentStock,
             'life_time' => (int) $tool->life_time,
             'lead_time_days' => (int) $tool->lead_time_days,
+            'supplier_name' => $tool->supplier_name,
+            // Harga hanya untuk Admin: resource ini juga dikirim ke form PIC dan API.
+            'price' => $this->when((bool) $request->user()?->isAdmin(), $tool->price),
             'forecasts' => $calc['forecasts'],
             'forecast_months' => $tool->forecast_months ?? [],
 

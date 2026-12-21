@@ -90,11 +90,14 @@ final class ToolingCalculatorService
             $forecasts,
         );
 
-        // (3) X..AB = ROUND($K - Need_i, 2)
-        $monthlyBalance = array_map(
-            static fn (float $need): float => self::excelRound($currentStock - $need, 2),
-            $monthlyNeed,
-        );
+        // (3) X..AB kumulatif: sisa bulan sebelumnya - Need_i (bulan ke-1 dari stok K)
+        $monthlyBalance = [];
+        $balance = (float) $currentStock;
+
+        foreach ($monthlyNeed as $need) {
+            $balance = self::excelRound($balance - $need, 2);
+            $monthlyBalance[] = $balance;
+        }
 
         // (4) AC = ROUND(R / L, 2)
         $toolingNeedA = self::perLifeTime($forecastAvg, $lifeTime);
