@@ -2,12 +2,15 @@
 
 namespace Tests\Feature;
 
+use App\Enums\ImportIssueStatus;
 use App\Enums\UserStatus;
+use App\Models\ToolImportIssue;
 use App\Models\ToolsInventory;
 use App\Models\User;
 use App\Notifications\DamageReportSubmitted;
 use App\Notifications\PicRegistered;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Inertia\Testing\AssertableInertia;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
 
@@ -89,6 +92,30 @@ class AdminNotificationTest extends TestCase
             ->assertJsonPath('pending_accounts', 1)
             ->assertJsonPath('items.0.kind', 'registration')
             ->assertJsonPath('items.0.read', false);
+    }
+
+    #[Test]
+    public function incomplete_excel_rows_are_counted_for_the_admin_badge_only(): void
+    {
+        foreach ([5, 6] as $row) {
+            ToolImportIssue::query()->create([
+                'reference_no' => 'IMP-TEST',
+                'excel_row' => $row,
+                'status' => ImportIssueStatus::NewHeld,
+                'problems' => [],
+                'row_data' => [],
+            ]);
+        }
+
+        $this->actingAs($this->admin)
+            ->getJson('/notifications/feed')
+            ->assertOk()
+            ->assertJsonPath('import_issues', 2);
+        $this->get('/accounts')->assertInertia(fn (AssertableInertia $page) => $page->where('auth.import_issues', 2));
+
+        $this->actingAs($this->createPic())
+            ->get('/damage-reports')
+            ->assertInertia(fn (AssertableInertia $page) => $page->where('auth.import_issues', 0));
     }
 
     #[Test]

@@ -84,6 +84,16 @@ Import master juga bisa dari terminal:
 
 ## 4. Modul
 
+Pengelompokan menu sidebar admin (`resources/js/Layouts/AppLayout.jsx`):
+
+| Grup | Menu |
+|------|------|
+| Monitoring | Dashboard Stok, Tabel Control Stock, Life Time Tool, Audit Log Stok |
+| Stok Masuk | Transaksi IN, Riwayat Transaksi IN |
+| Kerusakan | Form Kerusakan (QR), Riwayat Kerusakan |
+| Data & Label | Sinkronisasi Excel, Excel Belum Lengkap (badge jumlah baris), Label QR Code |
+| Pengaturan | Pengaturan Akun (badge akun menunggu persetujuan) |
+
 | Modul | Halaman | Keterangan |
 |-------|---------|------------|
 | Live Stock Dashboard | `/` | KPI (Total, ORDER, SECURE, Excel Belum Lengkap), pencarian + filter, status stok & status Life berdampingan, indikator "X dari Y tool dilacak" |
@@ -92,7 +102,7 @@ Import master juga bisa dari terminal:
 | Riwayat Transaksi IN | `/transactions/in/history` | Filter otomatis, rekap penerimaan, **export Excel** (`/transactions/in/history/export`) |
 | Form Kerusakan (QR) | `/damage-reports/create` | Operator, shift, qty, shot count, alasan, tindakan, pilih station (tool multi-station). `REPLACE_NEW` memotong stok + menutup siklus life |
 | Riwayat Kerusakan & slip | `/damage-reports`, `/damage-reports/{id}` | Filter, ringkasan per alasan, isi count tertunda, tinjau selisih negatif (admin), slip siap cetak, **export Excel** sesuai filter (`/damage-reports/export`) |
-| Pemakaian Life Time (Day) | `/tool-usages` | Input manual, batal/koreksi (PIC: milik sendiri ≤ 24 jam), riwayat per batch import, filter Day start–end |
+| Pemakaian Life Time (Day) | `/tool-usages` | Menu **Life Time Tool**. Input manual, batal/koreksi (PIC: milik sendiri ≤ 24 jam), riwayat per batch import, filter Day start–end |
 | Sinkronisasi Excel | `/sync` | (1) Import master + template, export control stock · (2) Import Machine Result · (3) Stock Opname bulanan |
 | Excel Belum Lengkap | `/import-issues` | Baris master yang ditahan karena kolom wajib kosong |
 | Label QR | `/qr-labels` | Label per item / per mesin+rak, siap cetak |
