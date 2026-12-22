@@ -6,18 +6,27 @@ use App\Enums\ImportIssueStatus;
 use App\Http\Resources\ToolingResource;
 use App\Models\ToolImportIssue;
 use App\Models\ToolsInventory;
+use App\Services\DashboardAnalyticsService;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
 
 class DashboardController extends Controller
 {
+    public function __construct(private readonly DashboardAnalyticsService $analytics) {}
+
     /**
-     * Module 1: Live Stock Control Dashboard (ringkasan KPI card).
+     * Module 1: Live Stock Control Dashboard (analitik visual & pusat aksi).
      */
-    public function index(): Response
+    public function index(Request $request): Response
     {
-        return Inertia::render('Dashboard', $this->dashboardData());
+        return Inertia::render('Dashboard', $this->analytics->build([
+            'machine' => $request->query('machine'),
+            'rack' => $request->query('rack'),
+            'tool_name' => $request->query('tool_name'),
+            'customer' => $request->query('customer'),
+            'range' => $request->query('range', '30'),
+        ]));
     }
 
     /**
@@ -39,8 +48,7 @@ class DashboardController extends Controller
     }
 
     /**
-     * Data bersama untuk Dashboard Stok dan Tabel Control Stock.
-     * Filtering, pencarian & KPI dihitung di sisi React (useMemo) agar instan.
+     * Data lengkap untuk Tabel Control Stock.
      *
      * @return array<string, mixed>
      */
