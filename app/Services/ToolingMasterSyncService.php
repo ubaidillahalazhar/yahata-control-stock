@@ -6,6 +6,7 @@ use App\Enums\ImportIssueStatus;
 use App\Enums\TransactionType;
 use App\Imports\ControlStockSheetImport;
 use App\Imports\ToolingMasterImport;
+use App\Imports\XlsxSheetStreamReader;
 use App\Models\ToolsInventory;
 use Carbon\CarbonImmutable;
 use DateTimeInterface;
@@ -161,17 +162,15 @@ final class ToolingMasterSyncService
 
         $path = $file instanceof UploadedFile ? (string) $file->getRealPath() : $file;
         $this->assertNotEncrypted($path);
-        $sheet = new ControlStockSheetImport;
+        $rows = $this->readControlStockRows($file, $path);
 
-        Excel::import(new ToolingMasterImport($sheet, $this->resolveSheetKey($path)), $file);
-
-        $layout = $this->detectLayout($sheet->rows);
-        $subHeader = $sheet->rows[$layout['month_row']] ?? [];
+        $layout = $this->detectLayout($rows);
+        $subHeader = $rows[$layout['month_row']] ?? [];
         $months = $this->parseForecastMonths($subHeader, $layout);
         $layout['in_days'] = $this->dayColumns($subHeader, $layout['columns']['in_daily'] ?? null);
         $layout['out_days'] = $this->dayColumns($subHeader, $layout['columns']['out_daily'] ?? null);
         $layout['has_records'] = $layout['in_days'] !== [] || $layout['out_days'] !== [] || isset($layout['columns']['beginning_book']);
-        $items = $this->parseItems($sheet->rows, $layout);
+        $items = $this->parseItems($rows, $layout);
 
         if ($items === [] && $this->issues === []) {
             throw ValidationException::withMessages([
@@ -180,6 +179,27 @@ final class ToolingMasterSyncService
         }
 
         return $this->persist($items, $months, $syncStock, $picName ?: 'IMPORT MASTER');
+    }
+
+    /**
+     * Baris mentah sheet "control stock" (kolom A..DE). File .xlsx dibaca streaming agar hemat memori
+     * (master bisa berisi ratusan ribu sel berformat → ±200 MB RAM lewat PhpSpreadsheet);
+     * .xls / format lain tetap lewat PhpSpreadsheet.
+     *
+     * @return array<int, array<int, mixed>>
+     */
+    private function readControlStockRows(UploadedFile|string $file, string $path): array
+    {
+        $rows = XlsxSheetStreamReader::read($path, self::TARGET_SHEET, ControlStockSheetImport::LAST_COLUMN);
+
+        if ($rows !== null) {
+            return $rows;
+        }
+
+        $sheet = new ControlStockSheetImport;
+        Excel::import(new ToolingMasterImport($sheet, $this->resolveSheetKey($path)), $file);
+
+        return $sheet->rows;
     }
 
     /**
