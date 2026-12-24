@@ -66,9 +66,13 @@ const COLUMNS = [
     { key: 'life_usage_percent', label: 'Life Time', excel: 'L', align: 'left', title: 'Pemakaian life time sejak tool terakhir diganti' },
     { key: 'life_status', label: 'Status Life Time', excel: '≥80%', align: 'center', title: 'ORDER bila pemakaian life ≥ 80%' },
     { key: 'price', label: 'Price', align: 'right' },
+    { key: 'total_price', label: 'Total Price', align: 'right', title: 'Price × Stok saat ini' },
     { key: 'supplier_name', label: 'Nama Supplier', align: 'left' },
     { key: 'rack_location', label: 'Rak', excel: 'I', align: 'left' },
 ];
+
+/** Nilai stok = Price × Stok. Harga belum diisi → null (tampil "—", bukan Rp 0). */
+const totalPriceOf = (tool) => (tool.price == null ? null : tool.price * tool.current_stock);
 
 function compareBy(key) {
     return (a, b) => {
@@ -119,7 +123,7 @@ export default function Index({ tools, forecastMonths, lastUpdatedAt, heldToolId
     const indexed = useMemo(
         () =>
             tools.map((tool) => ({
-                tool,
+                tool: { ...tool, total_price: totalPriceOf(tool) },
                 haystack: [
                     tool.tools_name_yes,
                     tool.tools_name,
@@ -541,6 +545,9 @@ function ToolRow({ tool, held, onTransaction }) {
                 <StatusBadge status={tool.life_status} />
             </td>
             <td className={numberCell}>{tool.price === null ? '—' : `Rp ${formatNumber(tool.price, { max: 2 })}`}</td>
+            <td className={cn(numberCell, 'font-bold')}>
+                {tool.total_price === null ? '—' : `Rp ${formatNumber(tool.total_price, { max: 2 })}`}
+            </td>
             <td className="min-w-36 max-w-56 px-3 py-2 wrap-break-word">{tool.supplier_name || '—'}</td>
             <td className="px-3 py-2 whitespace-nowrap">
                 {tool.rack_location ? (
