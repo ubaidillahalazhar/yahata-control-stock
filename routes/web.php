@@ -9,6 +9,7 @@ use App\Http\Controllers\ExcelSyncController;
 use App\Http\Controllers\ImportIssueController;
 use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\QrLabelController;
+use App\Http\Controllers\QrResolverController;
 use App\Http\Controllers\SsoController;
 use App\Http\Controllers\StockOpnameController;
 use App\Http\Controllers\StockTransactionController;
@@ -43,8 +44,11 @@ Route::middleware(['auth', 'account.usable'])->group(function () {
     Route::get('/pic/dashboard', fn () => Inertia::render('Pic/Dashboard'))->name('pic.dashboard');
     Route::get('/pic/tools', [ToolController::class, 'picIndex'])->name('pic.tools');
 
-    // Label QR Code Tooling — dapat diakses oleh Admin & PIC
-    Route::get('/qr-labels', QrLabelController::class)->name('qr-labels.index');
+    // Resolver QR Statis (Box / Item Tooling) & Label QR Code — dapat diakses oleh Admin & PIC
+    Route::get('/q/{token}', [QrResolverController::class, 'show'])
+        ->where('token', '[A-Za-z0-9\-]+')
+        ->name('qr.show');
+    Route::get('/qr-labels', [QrLabelController::class, 'index'])->name('qr-labels.index');
 
     // Module 3 — QR Damage & Part Replacement Form + History (PIC hanya melihat laporannya sendiri)
     Route::get('/damage-reports', [DamageReportController::class, 'index'])->name('damage-reports.index');
@@ -137,6 +141,17 @@ Route::middleware(['auth', 'account.usable'])->group(function () {
         Route::get('/sync/usage-apply', fn () => redirect()->route('sync.index'));
         Route::get('/sync/opname-preview', fn () => redirect()->route('sync.index'));
         Route::get('/sync/opname-apply', fn () => redirect()->route('sync.index'));
+
+        // Label QR Code: import layout Excel, relayout box/ruang & kaitan item tooling — khusus Admin
+        Route::post('/qr-labels/layout/import', [QrLabelController::class, 'importLayout'])->name('qr-labels.layout.import');
+        Route::post('/qr-labels/boxes/swap', [QrLabelController::class, 'swapBoxes'])->name('qr-labels.boxes.swap');
+        Route::post('/qr-labels/boxes/{box}/move', [QrLabelController::class, 'moveBox'])
+            ->whereNumber('box')
+            ->name('qr-labels.boxes.move');
+        Route::post('/qr-labels/boxes/{box}/tools', [QrLabelController::class, 'syncBoxTools'])
+            ->whereNumber('box')
+            ->name('qr-labels.boxes.tools');
+        Route::post('/qr-labels/zones/move', [QrLabelController::class, 'moveZone'])->name('qr-labels.zones.move');
 
         // Pengaturan Akun: tambah, edit, setujui/tolak registrasi PIC, nonaktifkan, reset PIN, hapus
         Route::get('/accounts', [AccountController::class, 'index'])->name('accounts.index');

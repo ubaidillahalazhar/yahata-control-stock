@@ -8,6 +8,7 @@ use App\Services\ToolStationService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Carbon;
 
@@ -24,6 +25,7 @@ use Illuminate\Support\Carbon;
  * @property string|null $part_name
  * @property string $tools_name_yes
  * @property string|null $rack_location
+ * @property string|null $qr_token
  * @property string|null $part_no
  * @property int $current_stock
  * @property int $life_time
@@ -51,6 +53,7 @@ class ToolsInventory extends Model
         'part_name',
         'tools_name_yes',
         'rack_location',
+        'qr_token',
         'part_no',
         'current_stock',
         'life_time',
@@ -141,6 +144,24 @@ class ToolsInventory extends Model
     public function damageReports(): HasMany
     {
         return $this->hasMany(DamageReport::class, 'tool_id');
+    }
+
+    /** Box/wadah QR yang memuat item tooling ini (relasi many-to-many). */
+    public function storageBoxes(): BelongsToMany
+    {
+        return $this->belongsToMany(StorageBox::class, 'storage_box_tool', 'tool_id', 'storage_box_id')
+            ->withTimestamps();
+    }
+
+    /** Pastikan token QR pendek unik (TL-xxxx) tersedia untuk item ini. */
+    public function ensureQrToken(): string
+    {
+        if (! $this->qr_token) {
+            $this->qr_token = sprintf('TL-%04d', $this->id);
+            $this->saveQuietly();
+        }
+
+        return $this->qr_token;
     }
 
     /**
