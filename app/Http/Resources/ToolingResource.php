@@ -22,6 +22,12 @@ class ToolingResource extends JsonResource
         $calc = $tool->calculation();
         $life = $tool->lifeSummary();
         $currentStock = (int) $tool->current_stock;
+        $shortageQty = max(0, $calc['min_stock_e'] - $currentStock);
+        $suggestedOrderQty = max(0, $calc['max_total_stand_by'] - $currentStock);
+
+        $isAdmin = (bool) $request->user()?->isAdmin();
+        $hasPrice = $tool->price !== null && (float) $tool->price > 0;
+        $unitPrice = $hasPrice ? (float) $tool->price : null;
 
         return [
             'id' => $tool->id,
@@ -39,8 +45,11 @@ class ToolingResource extends JsonResource
             'life_time' => (int) $tool->life_time,
             'lead_time_days' => (int) $tool->lead_time_days,
             'supplier_name' => $tool->supplier_name,
-            // Harga hanya untuk Admin: resource ini juga dikirim ke form PIC dan API.
-            'price' => $this->when((bool) $request->user()?->isAdmin(), $tool->price),
+            // Harga & valuasi hanya untuk Admin: resource ini juga dikirim ke form PIC dan API.
+            'price' => $this->when($isAdmin, $unitPrice),
+            'stock_value' => $this->when($isAdmin, $hasPrice ? round($currentStock * $unitPrice, 2) : null),
+            'shortage_value' => $this->when($isAdmin, $hasPrice ? round($shortageQty * $unitPrice, 2) : null),
+            'suggested_order_value' => $this->when($isAdmin, $hasPrice ? round($suggestedOrderQty * $unitPrice, 2) : null),
             'forecasts' => $calc['forecasts'],
             'forecast_months' => $tool->forecast_months ?? [],
 
@@ -84,8 +93,8 @@ class ToolingResource extends JsonResource
 
             // === Turunan untuk UI (bukan kolom Excel) ===
             'is_empty' => $currentStock <= 0,
-            'shortage_qty' => max(0, $calc['min_stock_e'] - $currentStock),
-            'suggested_order_qty' => max(0, $calc['max_total_stand_by'] - $currentStock),
+            'shortage_qty' => $shortageQty,
+            'suggested_order_qty' => $suggestedOrderQty,
 
             'updated_at' => $tool->updated_at?->toIso8601String(),
         ];

@@ -24,7 +24,7 @@ class DashboardAnalyticsService
      * @param  array{machine?: string|null, rack?: string|null, tool_name?: string|null, customer?: string|null, range?: string|null}  $rawFilters
      * @return array<string, mixed>
      */
-    public function build(array $rawFilters = []): array
+    public function build(array $rawFilters = [], bool $includePrice = false): array
     {
         $filters = $this->normalizeFilters($rawFilters);
         $allTools = ToolsInventory::query()->with('stations')->ordered()->get();
@@ -51,7 +51,7 @@ class DashboardAnalyticsService
         $monthStart = now()->startOfMonth()->startOfDay();
 
         // Hitung seluruh metrik & chart berbasis master tooling
-        $toolingStats = $this->buildToolingAnalytics($tools, $forecastMonths);
+        $toolingStats = $this->buildToolingAnalytics($tools, $forecastMonths, $includePrice);
 
         // Ambil data operasional (transaksi, kerusakan, pemakaian)
         $txData = $this->buildTransactionAnalytics($toolIds, $hasMasterFilter, $rangeStart, $today, $rangeDays, $monthStart);
@@ -120,6 +120,7 @@ class DashboardAnalyticsService
             ],
             'kpi' => $toolingStats['kpi'],
             'secondaryKpi' => $toolingStats['secondaryKpi'],
+            'priceAnalytics' => $toolingStats['priceAnalytics'],
             'stockHealthDonut' => $toolingStats['stockHealthDonut'],
             'lifeDualRing' => $toolingStats['lifeDualRing'],
             'masterMix' => $toolingStats['masterMix'],
@@ -218,7 +219,7 @@ class DashboardAnalyticsService
      * @param  array<int, string|null>  $forecastMonths
      * @return array<string, mixed>
      */
-    private function buildToolingAnalytics(Collection $tools, array $forecastMonths): array
+    private function buildToolingAnalytics(Collection $tools, array $forecastMonths, bool $includePrice = false): array
     {
         $total = $tools->count();
         $orderCount = 0;
@@ -264,6 +265,25 @@ class DashboardAnalyticsService
         $orderCandidates = [];
         $trackedCandidates = [];
 
+        // Akumulator valuasi Rupiah (hanya terisi jika $includePrice === true)
+        $pricedCount = 0;
+        $orderPricedCount = 0;
+        $suggestedOrderItemsCount = 0;
+        $suggestedOrderPricedCount = 0;
+        $overstockPricedCount = 0;
+        $totalStockValue = 0.0;
+        $totalShortageValue = 0.0;
+        $totalSuggestedOrderValue = 0.0;
+        $totalOverstockValue = 0.0;
+        $totalMinStockValue = 0.0;
+        $totalMaxStockValue = 0.0;
+        $valByRack = [];
+        $valByMachine = [];
+        $valByToolType = [];
+        $valByCustomer = [];
+        $stockValueCandidates = [];
+        $orderCostCandidates = [];
+
         foreach ($tools as $tool) {
             $calc = $tool->calculation();
             $life = $tool->lifeSummary();
@@ -273,6 +293,7 @@ class DashboardAnalyticsService
             $status = (string) $calc['status_info'];
             $shortage = max(0, $minE - $stock);
             $suggestedOrder = max(0, $maxStandBy - $stock);
+            $overstockQty = max(0, $stock - $maxStandBy);
             $leadTime = (int) $tool->lead_time_days;
             $forecastAvg = (float) ($calc['forecast_avg'] ?? 0);
 
@@ -317,6 +338,77 @@ class DashboardAnalyticsService
             $suggestedOrderTotal += $suggestedOrder;
             $leadTimeSum += $leadTime;
             $maxLeadTime = max($maxLeadTime, $leadTime);
+
+            // Valuasi Rupiah (Admin-only, selaras dengan ToolingResource)
+            $hasPrice = false;
+            $unitPrice = 0.0;
+            $stockValue = 0.0;
+            $shortageValue = 0.0;
+            $suggestedOrderValue = 0.0;
+            $overstockValue = 0.0;
+
+            if ($includePrice) {
+                $hasPrice = $tool->price !== null && (float) $tool->price > 0;
+                $unitPrice = $hasPrice ? (float) $tool->price : 0.0;
+
+                if ($suggestedOrder > 0) {
+                    $suggestedOrderItemsCount++;
+                }
+
+                if ($hasPrice) {
+                    $pricedCount++;
+                    $stockValue = $stock * $unitPrice;
+                    $shortageValue = $shortage * $unitPrice;
+                    $suggestedOrderValue = $suggestedOrder * $unitPrice;
+                    $overstockValue = $overstockQty * $unitPrice;
+
+                    $totalStockValue += $stockValue;
+                    $totalShortageValue += $shortageValue;
+                    $totalSuggestedOrderValue += $suggestedOrderValue;
+                    $totalOverstockValue += $overstockValue;
+                    $totalMinStockValue += $minE * $unitPrice;
+                    $totalMaxStockValue += $maxStandBy * $unitPrice;
+
+                    if ($status === 'ORDER') {
+                        $orderPricedCount++;
+                    }
+                    if ($suggestedOrder > 0) {
+                        $suggestedOrderPricedCount++;
+                    }
+                    if ($stock > $maxStandBy) {
+                        $overstockPricedCount++;
+                    }
+
+                    if ($stockValue > 0) {
+                        $stockValueCandidates[] = [
+                            'id' => $tool->id,
+                            'tools_name_yes' => $tool->tools_name_yes,
+                            'tools_name' => $tool->tools_name,
+                            'rack_location' => $tool->rack_location,
+                            'current_stock' => $stock,
+                            'unit_price' => round($unitPrice, 2),
+                            'stock_value' => round($stockValue, 2),
+                        ];
+                    }
+
+                    if ($suggestedOrderValue > 0) {
+                        $orderCostCandidates[] = [
+                            'id' => $tool->id,
+                            'tools_name_yes' => $tool->tools_name_yes,
+                            'tools_name' => $tool->tools_name,
+                            'rack_location' => $tool->rack_location,
+                            'suggested_order_qty' => $suggestedOrder,
+                            'unit_price' => round($unitPrice, 2),
+                            'suggested_order_value' => round($suggestedOrderValue, 2),
+                        ];
+                    }
+                }
+
+                $this->accumulateValuationGroup($valByRack, $rack, $stockValue, $suggestedOrderValue, $shortageValue, $hasPrice);
+                $this->accumulateValuationGroup($valByMachine, $machine, $stockValue, $suggestedOrderValue, $shortageValue, $hasPrice);
+                $this->accumulateValuationGroup($valByToolType, $toolType, $stockValue, $suggestedOrderValue, $shortageValue, $hasPrice);
+                $this->accumulateValuationGroup($valByCustomer, $customer, $stockValue, $suggestedOrderValue, $shortageValue, $hasPrice);
+            }
 
             // Safety stock breakdown (Excel AC..AH)
             $totalNeedA += (float) ($calc['tooling_need_a'] ?? 0);
@@ -413,7 +505,7 @@ class DashboardAnalyticsService
                     + ($suggestedOrder * 10)
                     + $leadTime;
 
-                $orderCandidates[] = [
+                $orderRow = [
                     'tool' => $tool,
                     'score' => $priorityScore,
                     'id' => $tool->id,
@@ -430,7 +522,75 @@ class DashboardAnalyticsService
                     'life_status' => (string) $life['life_status'],
                     'is_empty' => $stock <= 0,
                 ];
+
+                if ($includePrice) {
+                    $orderRow['unit_price'] = $hasPrice ? round($unitPrice, 2) : null;
+                    $orderRow['shortage_value'] = $hasPrice ? round($shortageValue, 2) : null;
+                    $orderRow['suggested_order_value'] = $hasPrice ? round($suggestedOrderValue, 2) : null;
+                }
+
+                $orderCandidates[] = $orderRow;
             }
+        }
+
+        // Finalisasi analitik valuasi Rupiah (Admin-only)
+        $priceAnalytics = null;
+        if ($includePrice) {
+            usort($stockValueCandidates, fn (array $a, array $b): int => $b['stock_value'] <=> $a['stock_value']);
+            $topValueItems = array_map(
+                static function (array $item) use ($totalStockValue): array {
+                    $item['share_pct'] = $totalStockValue > 0
+                        ? round(($item['stock_value'] / $totalStockValue) * 100, 1)
+                        : 0.0;
+
+                    return $item;
+                },
+                array_slice($stockValueCandidates, 0, 8)
+            );
+
+            usort($orderCostCandidates, fn (array $a, array $b): int => $b['suggested_order_value'] <=> $a['suggested_order_value']);
+            $topOrderCostItems = array_map(
+                static function (array $item) use ($totalSuggestedOrderValue): array {
+                    $item['share_pct'] = $totalSuggestedOrderValue > 0
+                        ? round(($item['suggested_order_value'] / $totalSuggestedOrderValue) * 100, 1)
+                        : 0.0;
+
+                    return $item;
+                },
+                array_slice($orderCostCandidates, 0, 8)
+            );
+
+            $priceAnalytics = [
+                'hasData' => $pricedCount > 0,
+                'coverage' => [
+                    'total' => $total,
+                    'pricedCount' => $pricedCount,
+                    'unpricedCount' => $total - $pricedCount,
+                    'pricedPct' => $total > 0 ? (int) round(($pricedCount / $total) * 100) : 0,
+                    'orderCount' => $orderCount,
+                    'orderPricedCount' => $orderPricedCount,
+                    'suggestedOrderItemsCount' => $suggestedOrderItemsCount,
+                    'suggestedOrderPricedCount' => $suggestedOrderPricedCount,
+                    'overstockItemsCount' => $overstockCount,
+                    'overstockPricedCount' => $overstockPricedCount,
+                ],
+                'summary' => [
+                    'totalStockValue' => round($totalStockValue, 2),
+                    'totalShortageValue' => round($totalShortageValue, 2),
+                    'totalSuggestedOrderValue' => round($totalSuggestedOrderValue, 2),
+                    'totalOverstockValue' => round($totalOverstockValue, 2),
+                    'totalMinStockValue' => round($totalMinStockValue, 2),
+                    'totalMaxStockValue' => round($totalMaxStockValue, 2),
+                ],
+                'byGroup' => [
+                    'rack' => $this->finalizeValuationGroup($valByRack, 10),
+                    'machine' => $this->finalizeValuationGroup($valByMachine, 10),
+                    'toolType' => $this->finalizeValuationGroup($valByToolType, 10),
+                    'customer' => $this->finalizeValuationGroup($valByCustomer, 10),
+                ],
+                'topValueItems' => $topValueItems,
+                'topOrderCostItems' => $topOrderCostItems,
+            ];
         }
 
         // Sort & ambil Top 10 Prioritas Order dan Top 8 Watchlist Life Time
@@ -515,6 +675,7 @@ class DashboardAnalyticsService
                 'monthOutQty' => 0,
                 'monthNetQty' => 0,
             ],
+            'priceAnalytics' => $priceAnalytics,
             'stockHealthDonut' => [
                 'total' => $total,
                 'secureRate' => $total > 0 ? (int) round(($secureCount / $total) * 100) : 0,
@@ -913,6 +1074,60 @@ class DashboardAnalyticsService
         $bucket[$key][$segment] += 1;
         $bucket[$key]['total'] += 1;
         $bucket[$key]['shortage'] += $shortage;
+    }
+
+    /**
+     * @param  array<string, array<string, mixed>>  $bucket
+     */
+    private function accumulateValuationGroup(
+        array &$bucket,
+        string $key,
+        float $stockValue,
+        float $orderValue,
+        float $shortageValue,
+        bool $hasPrice
+    ): void {
+        if (! isset($bucket[$key])) {
+            $bucket[$key] = [
+                'name' => $key,
+                'stockValue' => 0.0,
+                'orderValue' => 0.0,
+                'shortageValue' => 0.0,
+                'count' => 0,
+                'pricedCount' => 0,
+            ];
+        }
+
+        $bucket[$key]['stockValue'] += $stockValue;
+        $bucket[$key]['orderValue'] += $orderValue;
+        $bucket[$key]['shortageValue'] += $shortageValue;
+        $bucket[$key]['count'] += 1;
+        if ($hasPrice) {
+            $bucket[$key]['pricedCount'] += 1;
+        }
+    }
+
+    /**
+     * @param  array<string, array<string, mixed>>  $bucket
+     * @return array<int, array<string, mixed>>
+     */
+    private function finalizeValuationGroup(array $bucket, int $limit): array
+    {
+        $rows = array_values($bucket);
+        usort(
+            $rows,
+            fn (array $a, array $b): int => ($b['stockValue'] + $b['orderValue']) <=> ($a['stockValue'] + $a['orderValue'])
+                ?: strcmp((string) $a['name'], (string) $b['name'])
+        );
+
+        return array_map(static fn (array $row): array => [
+            'name' => $row['name'],
+            'stockValue' => round((float) $row['stockValue'], 2),
+            'orderValue' => round((float) $row['orderValue'], 2),
+            'shortageValue' => round((float) $row['shortageValue'], 2),
+            'count' => (int) $row['count'],
+            'pricedCount' => (int) $row['pricedCount'],
+        ], array_slice($rows, 0, $limit));
     }
 
     /**

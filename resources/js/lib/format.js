@@ -23,6 +23,37 @@ export const formatInt = (value) => formatNumber(value, { min: 0, max: 0 });
 
 export const formatDecimal = (value, digits = 2) => formatNumber(value, { min: digits, max: digits });
 
+/** Format mata uang Rupiah gaya Indonesia (Rp 1.250.000). Nilai kosong → "—". */
+export function formatRupiah(value, { decimals = 0 } = {}) {
+    if (value === null || value === undefined || value === '' || Number.isNaN(Number(value))) {
+        return '—';
+    }
+
+    const num = Number(value);
+    const sign = num < 0 ? '-' : '';
+
+    return `${sign}Rp ${formatter(decimals, decimals).format(Math.abs(num))}`;
+}
+
+/** Format Rupiah ringkas untuk sumbu grafik & label sempit (Rp 12,5 jt / Rp 1,2 M). */
+export function formatRupiahCompact(value) {
+    if (value === null || value === undefined || value === '' || Number.isNaN(Number(value))) {
+        return '—';
+    }
+
+    const num = Number(value);
+    const abs = Math.abs(num);
+    const sign = num < 0 ? '-' : '';
+    const short = (val, maxDec = 1) => Number(val.toFixed(maxDec)).toString().replace('.', ',');
+
+    if (abs >= 1_000_000_000_000) return `${sign}Rp ${short(abs / 1_000_000_000_000)} T`;
+    if (abs >= 1_000_000_000) return `${sign}Rp ${short(abs / 1_000_000_000)} M`;
+    if (abs >= 1_000_000) return `${sign}Rp ${short(abs / 1_000_000, abs >= 100_000_000 ? 0 : 1)} jt`;
+    if (abs >= 1_000) return `${sign}Rp ${short(abs / 1_000, abs >= 100_000 ? 0 : 1)} rb`;
+
+    return `${sign}Rp ${formatter(0, 0).format(abs)}`;
+}
+
 export function formatSigned(value) {
     const number = Number(value);
 

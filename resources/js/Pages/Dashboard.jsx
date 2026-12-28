@@ -5,9 +5,11 @@ import {
     ArrowDownToLine,
     ArrowLeftRight,
     ArrowUpFromLine,
+    Banknote,
     Boxes,
     CheckCircle2,
     Clock,
+    Coins,
     Download,
     Eye,
     FileSpreadsheet,
@@ -19,8 +21,10 @@ import {
     RotateCcw,
     ShieldAlert,
     ShieldCheck,
+    ShoppingCart,
     Timer,
     TriangleAlert,
+    Wallet,
     Wrench,
 } from 'lucide-react';
 import { useCallback, useMemo, useState } from 'react';
@@ -36,6 +40,8 @@ import {
     RiskScatterMatrix,
     SafetyStockBreakdown,
     StockHealthDonut,
+    TopValuationItemsCard,
+    ValuationByGroupBar,
 } from '@/Components/DashboardCharts';
 import LifeBar from '@/Components/LifeBar';
 import Modal from '@/Components/Modal';
@@ -43,7 +49,7 @@ import TransactionForm from '@/Components/TransactionForm';
 import UsageForm from '@/Components/UsageForm';
 import { Button, Card, cn } from '@/Components/ui';
 import AppLayout from '@/Layouts/AppLayout';
-import { formatInt, formatNumber, monthLabels, percent } from '@/lib/format';
+import { formatInt, formatNumber, formatRupiah, monthLabels, percent } from '@/lib/format';
 import { LIFE_TONES, lifeOf } from '@/lib/life';
 
 const RANGE_OPTIONS = [
@@ -90,6 +96,7 @@ export default function Dashboard({
     healthStrip = {},
     kpi = {},
     secondaryKpi = {},
+    priceAnalytics = null,
     stockHealthDonut = {},
     lifeDualRing = {},
     masterMix = {},
@@ -350,6 +357,97 @@ export default function Dashboard({
                     />
                 </section>
 
+                {/* 4b. Valuasi Harga Rupiah (Khusus Admin) */}
+                {priceAnalytics && (
+                    <>
+                        <section className="space-y-2">
+                            <div className="flex flex-wrap items-center justify-between gap-2 px-0.5">
+                                <p className="flex items-center gap-1.5 text-xs font-bold tracking-wide text-slate-600 uppercase">
+                                    <Banknote className="size-3.5 text-emerald-600" /> Valuasi Tooling (Rupiah)
+                                </p>
+                                {priceAnalytics.coverage.unpricedCount > 0 ? (
+                                    <Link
+                                        href="/sync"
+                                        className="rounded-full bg-amber-50 px-2.5 py-0.5 text-[11px] font-semibold text-amber-800 ring-1 ring-amber-200 hover:bg-amber-100"
+                                    >
+                                        Cakupan harga: {formatInt(priceAnalytics.coverage.pricedCount)}/{formatInt(priceAnalytics.coverage.total)} item ({priceAnalytics.coverage.pricedPct}%)
+                                    </Link>
+                                ) : (
+                                    <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700 ring-1 ring-emerald-200">
+                                        100% item sudah memiliki harga
+                                    </span>
+                                )}
+                            </div>
+
+                            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                                <ValuationKpiCard
+                                    icon={Wallet}
+                                    label="Total Nilai Stok Aktual"
+                                    value={priceAnalytics.hasData ? formatRupiah(priceAnalytics.summary.totalStockValue) : '—'}
+                                    sub={
+                                        priceAnalytics.hasData
+                                            ? `Dari ${formatInt(priceAnalytics.coverage.pricedCount)} item berharga`
+                                            : 'Kolom Price master belum terisi'
+                                    }
+                                    tone="emerald"
+                                />
+                                <ValuationKpiCard
+                                    icon={Coins}
+                                    label="Estimasi Kurang ke Min"
+                                    value={
+                                        priceAnalytics.hasData &&
+                                        (priceAnalytics.coverage.orderCount === 0 || priceAnalytics.coverage.orderPricedCount > 0)
+                                            ? formatRupiah(priceAnalytics.summary.totalShortageValue)
+                                            : '—'
+                                    }
+                                    sub={
+                                        priceAnalytics.coverage.orderCount > priceAnalytics.coverage.orderPricedCount
+                                            ? `${formatInt(priceAnalytics.coverage.orderCount - priceAnalytics.coverage.orderPricedCount)} item ORDER belum ada harga`
+                                            : `Kekurangan ${formatInt(kpi.shortage)} pcs`
+                                    }
+                                    tone="red"
+                                />
+                                <ValuationKpiCard
+                                    icon={ShoppingCart}
+                                    label="Estimasi Saran Order (Max)"
+                                    value={
+                                        priceAnalytics.hasData &&
+                                        (priceAnalytics.coverage.suggestedOrderItemsCount === 0 ||
+                                            priceAnalytics.coverage.suggestedOrderPricedCount > 0)
+                                            ? formatRupiah(priceAnalytics.summary.totalSuggestedOrderValue)
+                                            : '—'
+                                    }
+                                    sub={
+                                        priceAnalytics.coverage.suggestedOrderItemsCount >
+                                        priceAnalytics.coverage.suggestedOrderPricedCount
+                                            ? `${formatInt(priceAnalytics.coverage.suggestedOrderItemsCount - priceAnalytics.coverage.suggestedOrderPricedCount)} item belum ada harga`
+                                            : `${formatInt(secondaryKpi.suggestedOrderTotal)} pcs ke Max StandBy`
+                                    }
+                                    tone="blue"
+                                />
+                                <ValuationKpiCard
+                                    icon={Banknote}
+                                    label="Nilai Overstock (> Max)"
+                                    value={
+                                        priceAnalytics.hasData &&
+                                        (priceAnalytics.coverage.overstockItemsCount === 0 ||
+                                            priceAnalytics.coverage.overstockPricedCount > 0)
+                                            ? formatRupiah(priceAnalytics.summary.totalOverstockValue)
+                                            : '—'
+                                    }
+                                    sub={`${formatInt(secondaryKpi.overstockCount)} item di atas Max StandBy`}
+                                    tone="amber"
+                                />
+                            </div>
+                        </section>
+
+                        <section className="grid grid-cols-1 gap-4 xl:grid-cols-12">
+                            <ValuationByGroupBar data={priceAnalytics} className="xl:col-span-7" />
+                            <TopValuationItemsCard data={priceAnalytics} className="xl:col-span-5" />
+                        </section>
+                    </>
+                )}
+
                 {/* 5. Trio Pie / Donut / Dual-Ring */}
                 <section className="grid grid-cols-1 gap-4 lg:grid-cols-3">
                     <StockHealthDonut data={stockHealthDonut} />
@@ -416,6 +514,7 @@ export default function Dashboard({
                                                     </div>
                                                     <p className="truncate text-[11px] text-slate-500">
                                                         {item.tools_name} · Rak {item.rack_location ?? '—'} · Saran +{formatInt(item.suggested_order_qty)}
+                                                        {item.suggested_order_value != null && ` · ${formatRupiah(item.suggested_order_value)}`}
                                                     </p>
                                                     <div className="relative mt-1.5 h-1.5 w-full rounded-full bg-slate-100">
                                                         <div
@@ -662,6 +761,34 @@ function MiniKpiCard({ label, value, sub, tone = 'slate' }) {
             <p className="text-[11px] font-semibold text-slate-500">{label}</p>
             <p className={cn('mt-0.5 text-lg font-extrabold tabular-nums', valueColor)}>{value}</p>
             <p className="truncate text-[11px] text-slate-500">{sub}</p>
+        </div>
+    );
+}
+
+function ValuationKpiCard({ icon: Icon, label, value, sub, tone = 'emerald' }) {
+    const styles = {
+        emerald: { border: 'border-l-emerald-600', icon: 'bg-emerald-50 text-emerald-600', value: 'text-emerald-700' },
+        red: { border: 'border-l-red-600', icon: 'bg-red-50 text-red-600', value: 'text-red-700' },
+        blue: { border: 'border-l-blue-600', icon: 'bg-blue-50 text-blue-600', value: 'text-blue-700' },
+        amber: { border: 'border-l-amber-500', icon: 'bg-amber-50 text-amber-600', value: 'text-amber-700' },
+    }[tone];
+
+    return (
+        <div className={cn('rounded-xl border border-slate-200 border-l-4 bg-white px-3.5 py-3 shadow-xs', styles.border)}>
+            <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                    <p className="text-[11px] font-semibold text-slate-500">{label}</p>
+                    <p className={cn('mt-1 text-base font-extrabold wrap-break-words tabular-nums sm:text-lg', styles.value)} title={value}>
+                        {value}
+                    </p>
+                    <p className="mt-0.5 truncate text-[11px] text-slate-500" title={sub}>
+                        {sub}
+                    </p>
+                </div>
+                <span className={cn('flex size-8 shrink-0 items-center justify-center rounded-lg', styles.icon)}>
+                    <Icon className="size-4" aria-hidden="true" />
+                </span>
+            </div>
         </div>
     );
 }

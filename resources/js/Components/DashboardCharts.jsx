@@ -1,5 +1,6 @@
 import { Link, router } from '@inertiajs/react';
 import {
+    Banknote,
     BarChart3,
     CircleDashed,
     Gauge,
@@ -29,7 +30,7 @@ import {
     ZAxis,
 } from 'recharts';
 import { Button, Card, cn } from '@/Components/ui';
-import { formatInt, formatNumber, percent } from '@/lib/format';
+import { formatInt, formatNumber, formatRupiah, formatRupiahCompact, percent } from '@/lib/format';
 
 function formatCompact(value) {
     const num = Number(value ?? 0);
@@ -1029,6 +1030,197 @@ export function DamageParetoChart({ data, rangeLabel, className }) {
                         </div>
                     )}
                 </>
+            )}
+        </ChartCard>
+    );
+}
+
+/** 10. Bar Chart Valuasi Stok Aktual vs Estimasi Order (Rp) */
+export function ValuationByGroupBar({ data, className }) {
+    const [mode, setMode] = useState('rack');
+    const rows = data?.byGroup?.[mode] ?? [];
+    const hasData = Boolean(data?.hasData);
+    const coverage = data?.coverage ?? { pricedCount: 0, total: 0 };
+
+    return (
+        <ChartCard
+            className={className}
+            title="Valuasi Stok & Estimasi Order (Rp)"
+            subtitle="Nilai stok aktual dibanding estimasi biaya order ke Max StandBy"
+            badge={
+                <span
+                    className={cn(
+                        'rounded-full px-2 py-0.5 text-[10px] font-bold ring-1',
+                        coverage.pricedCount > 0
+                            ? 'bg-emerald-50 text-emerald-700 ring-emerald-200'
+                            : 'bg-amber-50 text-amber-800 ring-amber-200',
+                    )}
+                >
+                    {formatInt(coverage.pricedCount)}/{formatInt(coverage.total)} item berharga
+                </span>
+            }
+            action={
+                <ToggleGroup
+                    value={mode}
+                    onChange={setMode}
+                    options={[
+                        { value: 'rack', label: 'Rak' },
+                        { value: 'machine', label: 'Mesin' },
+                        { value: 'toolType', label: 'Jenis Tool' },
+                        { value: 'customer', label: 'Customer' },
+                    ]}
+                />
+            }
+        >
+            {!hasData || rows.length === 0 ? (
+                <ChartEmptyState
+                    icon={Banknote}
+                    title="Belum ada data harga (Price) master"
+                    description="Isi kolom Price pada file Excel master lalu lakukan sinkronisasi agar grafik valuasi Rupiah tampil."
+                    ctaLabel="Sinkronisasi Excel"
+                    ctaHref="/sync"
+                    minHeight="min-h-64"
+                />
+            ) : (
+                <>
+                    <div className="h-72 w-full min-w-0">
+                        <ResponsiveContainer width="100%" height="100%" minWidth={0}>
+                            <BarChart data={rows} margin={{ top: 10, right: 12, left: 4, bottom: rows.length > 5 ? 28 : 4 }}>
+                                <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
+                                <XAxis
+                                    dataKey="name"
+                                    tick={{ fontSize: 11, fill: '#475569' }}
+                                    axisLine={{ stroke: '#cbd5e1' }}
+                                    tickLine={false}
+                                    angle={rows.length > 5 ? -22 : 0}
+                                    textAnchor={rows.length > 5 ? 'end' : 'middle'}
+                                    interval={0}
+                                    tickFormatter={(val) => (String(val).length > 14 ? `${String(val).slice(0, 12)}…` : val)}
+                                />
+                                <YAxis
+                                    width={84}
+                                    tick={{ fontSize: 10, fill: '#64748b' }}
+                                    axisLine={false}
+                                    tickLine={false}
+                                    tickFormatter={formatRupiahCompact}
+                                />
+                                <Tooltip
+                                    cursor={{ fill: 'rgba(148,163,184,0.12)' }}
+                                    content={({ active, payload }) => {
+                                        if (!active || !payload?.length) return null;
+                                        const row = payload[0].payload;
+                                        return (
+                                            <TooltipBox
+                                                title={row.name}
+                                                rows={[
+                                                    { label: 'Nilai Stok Aktual', value: formatRupiah(row.stockValue), color: '#059669' },
+                                                    { label: 'Est. Order ke Max', value: formatRupiah(row.orderValue), color: '#2563eb' },
+                                                    { label: 'Est. Kurang ke Min', value: formatRupiah(row.shortageValue), color: '#dc2626' },
+                                                ]}
+                                                footer={`Cakupan harga: ${formatInt(row.pricedCount)}/${formatInt(row.count)} item`}
+                                            />
+                                        );
+                                    }}
+                                />
+                                <Bar dataKey="stockValue" name="Stok Aktual" fill="#059669" radius={[4, 4, 0, 0]} maxBarSize={28} />
+                                <Bar dataKey="orderValue" name="Est. Order Max" fill="#2563eb" radius={[4, 4, 0, 0]} maxBarSize={28} />
+                            </BarChart>
+                        </ResponsiveContainer>
+                    </div>
+                    <div className="mt-2 flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-[11px] font-medium text-slate-600">
+                        <span className="flex items-center gap-1.5"><span className="size-2.5 rounded-xs bg-emerald-600" /> Nilai Stok Aktual</span>
+                        <span className="flex items-center gap-1.5"><span className="size-2.5 rounded-xs bg-blue-600" /> Estimasi Order ke Max</span>
+                    </div>
+                </>
+            )}
+        </ChartCard>
+    );
+}
+
+/** 11. Daftar Top 8 Tool Nilai Stok & Biaya Order Terbesar (Rp) */
+export function TopValuationItemsCard({ data, className }) {
+    const [mode, setMode] = useState('stock');
+    const isStock = mode === 'stock';
+    const items = isStock ? (data?.topValueItems ?? []) : (data?.topOrderCostItems ?? []);
+    const maxVal = items.length > 0
+        ? Math.max(...items.map((item) => (isStock ? item.stock_value : item.suggested_order_value)), 1)
+        : 1;
+
+    return (
+        <ChartCard
+            className={className}
+            title={isStock ? 'Top 8 Nilai Stok Terbesar' : 'Top 8 Biaya Order Terbesar'}
+            subtitle={isStock ? 'Item dengan aset stok aktual terbesar (Rp)' : 'Prioritas anggaran order ke Max StandBy (Rp)'}
+            action={
+                <ToggleGroup
+                    value={mode}
+                    onChange={setMode}
+                    options={[
+                        { value: 'stock', label: 'Stok' },
+                        { value: 'order', label: 'Biaya Order' },
+                    ]}
+                />
+            }
+        >
+            {!data?.hasData ? (
+                <ChartEmptyState
+                    icon={Banknote}
+                    title="Belum ada harga tooling"
+                    description="Daftar peringkat Rupiah otomatis tampil setelah kolom Price terisi."
+                    minHeight="min-h-64"
+                />
+            ) : items.length === 0 ? (
+                <ChartEmptyState
+                    icon={Banknote}
+                    title={isStock ? 'Belum ada stok bernilai' : 'Tidak ada estimasi biaya order'}
+                    description={
+                        isStock
+                            ? 'Tidak ada item berharga dengan stok lebih dari 0 pada filter ini.'
+                            : 'Seluruh item berharga sudah berada di batas Max StandBy.'
+                    }
+                    minHeight="min-h-64"
+                />
+            ) : (
+                <div className="max-h-80 space-y-2.5 overflow-y-auto pr-1">
+                    {items.map((item, idx) => {
+                        const totalVal = isStock ? item.stock_value : item.suggested_order_value;
+                        const qty = isStock ? item.current_stock : item.suggested_order_qty;
+                        const barWidth = Math.min(100, (totalVal / maxVal) * 100);
+
+                        return (
+                            <div key={item.id} className="rounded-lg border border-slate-100 bg-slate-50/60 px-3 py-2">
+                                <div className="flex items-start justify-between gap-2">
+                                    <div className="min-w-0">
+                                        <Link
+                                            href={`/tools/${item.id}`}
+                                            className="flex items-center gap-1.5 font-mono text-xs font-bold text-slate-900 hover:text-blue-700 hover:underline"
+                                        >
+                                            <span className="inline-flex size-4 shrink-0 items-center justify-center rounded bg-slate-200 text-[10px] font-bold text-slate-700">
+                                                {idx + 1}
+                                            </span>
+                                            <span className="truncate">{item.tools_name_yes}</span>
+                                        </Link>
+                                        <p className="mt-0.5 truncate text-[11px] text-slate-500">
+                                            {formatInt(qty)} pcs × {formatRupiah(item.unit_price)} · Rak {item.rack_location ?? '—'}
+                                        </p>
+                                    </div>
+                                    <div className="shrink-0 text-right">
+                                        <p className={cn('text-xs font-extrabold tabular-nums', isStock ? 'text-emerald-700' : 'text-blue-700')}>
+                                            {formatRupiah(totalVal)}
+                                        </p>
+                                        <p className="text-[10px] text-slate-500 tabular-nums">{item.share_pct}% porsi</p>
+                                    </div>
+                                </div>
+                                <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-200/70">
+                                    <div
+                                        className={cn('h-full rounded-full transition-all', isStock ? 'bg-emerald-600' : 'bg-blue-600')}
+                                        style={{ width: `${barWidth}%` }}
+                                    />
+                                </div>
+                            </div>
+                        );
+                    })}
+                </div>
             )}
         </ChartCard>
     );

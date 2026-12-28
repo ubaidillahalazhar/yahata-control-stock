@@ -26,7 +26,7 @@ class DashboardController extends Controller
             'tool_name' => $request->query('tool_name'),
             'customer' => $request->query('customer'),
             'range' => $request->query('range', '30'),
-        ]));
+        ], (bool) $request->user()?->isAdmin()));
     }
 
     /**
