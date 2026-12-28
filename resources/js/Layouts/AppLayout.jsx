@@ -194,7 +194,7 @@ export default function AppLayout({ title, subtitle, actions, children }) {
     }, [pendingCount, path]);
 
     return (
-        <div className="min-h-dvh bg-slate-100 text-slate-900 print:bg-white">
+        <div className="min-h-dvh bg-slate-100 text-slate-900 print:min-h-0 print:bg-white">
             <Head title={title} />
 
             {!embedded && (
@@ -355,13 +355,19 @@ export default function AppLayout({ title, subtitle, actions, children }) {
                     </div>
                 </header>
 
-                <main className="min-w-0 px-3.5 py-4 sm:px-6 sm:py-6 lg:px-8 print:p-0">
-                    <FlashMessages />
+                <main className="min-w-0 px-3.5 py-4 sm:px-6 sm:py-6 lg:px-8 print:m-0 print:p-0">
+                    <div className="print:hidden">
+                        <FlashMessages />
+                    </div>
                     {children}
                 </main>
             </div>
 
-            {isAdmin && <NotificationToasts toasts={toasts} onOpenItem={openItem} onDismiss={dismissToast} />}
+            {isAdmin && (
+                <div className="print:hidden">
+                    <NotificationToasts toasts={toasts} onOpenItem={openItem} onDismiss={dismissToast} />
+                </div>
+            )}
         </div>
     );
 }
