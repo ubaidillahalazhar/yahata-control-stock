@@ -1,9 +1,10 @@
 import { Link, router, usePage } from '@inertiajs/react';
 import { ClipboardList, LayoutGrid, LogOut } from 'lucide-react';
 import logoYahata from '@/assets/logo-yahata.jpeg';
+import QrScannerInput from '@/Components/QrScannerInput';
 import { useEmbedBreakout, useEmbedded } from '@/lib/embed';
 
-export default function PicLayout({ children, showMenuButton = false }) {
+export default function PicLayout({ children, showMenuButton = false, showScanner = true }) {
     const { auth, flash } = usePage().props;
     const user = auth?.user ?? {};
     // Di dalam Superapps/YOS: keluar dilakukan dari YOS, bukan dari sini.
@@ -21,9 +22,12 @@ export default function PicLayout({ children, showMenuButton = false }) {
         <div className="min-h-dvh bg-slate-100/80 text-slate-900 print:min-h-0 print:bg-white">
             {/* HEADER PIC */}
             <header className="sticky top-0 z-30 border-b border-slate-800 bg-[#0f172a] text-white shadow-md print:hidden">
-                <div className="mx-auto flex max-w-7xl items-center justify-between gap-2 px-3.5 py-3 sm:gap-3 sm:px-6 sm:py-3.5">
+                <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-x-2 gap-y-2.5 px-3.5 py-3 sm:gap-3 sm:px-6 sm:py-3.5">
                     {/* Kiri: Logo YFI + Nama Operator (Atas) & Process/Section (Bawah) */}
-                    <Link href="/pic/dashboard" className="group flex min-w-0 items-center gap-2.5 sm:gap-3.5">
+                    <Link
+                        href="/pic/dashboard"
+                        className="group order-1 flex min-w-0 flex-1 items-center gap-2.5 sm:gap-3.5 lg:flex-initial"
+                    >
                         <div className="flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-white p-1 shadow-sm transition group-hover:scale-105 sm:size-11">
                             <img
                                 src={logoYahata}
@@ -48,8 +52,17 @@ export default function PicLayout({ children, showMenuButton = false }) {
                         </div>
                     </Link>
 
+                    {/* Tengah (PC) / Baris Bawah (HP & Tablet): Input Scan QR */}
+                    {showScanner && (
+                        <QrScannerInput
+                            variant="dark"
+                            placeholder="Scan QR box/tool..."
+                            className="order-3 w-full lg:order-2 lg:mx-2 lg:max-w-sm lg:flex-1"
+                        />
+                    )}
+
                     {/* Kanan: Navigasi Menu (opsional di sub-halaman), Riwayat & Keluar */}
-                    <div className="flex shrink-0 items-center gap-1.5 sm:gap-2.5">
+                    <div className="order-2 flex shrink-0 items-center gap-1.5 sm:gap-2.5 lg:order-3">
                         {showMenuButton && (
                             <Link
                                 href="/pic/dashboard"

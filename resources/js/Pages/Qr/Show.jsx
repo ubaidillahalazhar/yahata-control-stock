@@ -7,10 +7,12 @@ import {
     MapPin,
     PackageCheck,
     QrCode,
+    ScanLine,
     TriangleAlert,
     Wrench,
 } from 'lucide-react';
 import { useState } from 'react';
+import QrScannerInput from '@/Components/QrScannerInput';
 import { Button, Card, EmptyState, cn } from '@/Components/ui';
 import AppLayout from '@/Layouts/AppLayout';
 import PicLayout from '@/Layouts/PicLayout';
@@ -24,11 +26,27 @@ const HISTORY_TABS = [
 
 export default function Show({ kind, token, box, tools, history }) {
     const { auth } = usePage().props;
-    const isAdmin = Boolean(auth?.user?.is_admin);
+    const isAdmin = auth?.user?.role === 'admin' || Boolean(auth?.user?.is_admin);
     const [tab, setTab] = useState('transactions');
 
     const body = (
         <div className="space-y-4">
+            {/* Scan QR Berikutnya */}
+            <Card className="border-blue-200 bg-white p-3.5 sm:p-4">
+                <div className="mb-2 flex items-center gap-2">
+                    <span className="flex size-7 shrink-0 items-center justify-center rounded-md bg-blue-100 text-blue-700">
+                        <ScanLine className="size-4" />
+                    </span>
+                    <p className="text-xs font-extrabold text-slate-900 sm:text-sm">
+                        Scan QR Box / Tooling Berikutnya
+                    </p>
+                </div>
+                <QrScannerInput
+                    inlineError
+                    placeholder="Tembak scanner Bluetooth/USB atau ketik kode (mis. BX-A04-1)..."
+                />
+            </Card>
+
             {/* Header Lokasi & Identitas Box QR */}
             <Card className="overflow-hidden border-slate-300">
                 <div className="bg-slate-900 px-4 py-3.5 text-white sm:px-5">
@@ -320,14 +338,18 @@ export default function Show({ kind, token, box, tools, history }) {
 
     if (isAdmin) {
         return (
-            <AppLayout title="Detail Scan QR" subtitle={`Stok & riwayat terkini untuk ${token}`}>
+            <AppLayout
+                title="Detail Scan QR"
+                subtitle={`Stok & riwayat terkini untuk ${token}`}
+                showScanner={false}
+            >
                 {body}
             </AppLayout>
         );
     }
 
     return (
-        <PicLayout showMenuButton>
+        <PicLayout showMenuButton showScanner={false}>
             <Head title={`Scan ${token}`} />
             {body}
         </PicLayout>
