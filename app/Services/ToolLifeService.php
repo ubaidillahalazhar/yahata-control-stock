@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Enums\UsageSource;
 use App\Enums\UsageType;
+use App\Models\MachineReading;
 use App\Models\ToolsInventory;
 use App\Models\ToolStation;
 use App\Models\ToolUsageLog;
@@ -125,20 +126,21 @@ final class ToolLifeService
     }
 
     /**
-     * Import Machine Result — satu transaksi, semua atau tidak sama sekali.
+     * Tulis hasil hitung Production Report — satu transaksi, semua atau tidak sama sekali.
+     * Baris lama yang diganti DIBATALKAN (bukan dihapus). Pemilihan baris baru / diganti ada di
+     * ProductionUsageService::plan(). Tool dikunci berurutan berdasarkan ID agar tidak deadlock.
      *
-     * Kunci update: tool (= mesin + part) + usage_at (tanggal + jam baris End). Bila kunci itu sudah
-     * pernah diimport dengan jumlah berbeda, baris lama DIBATALKAN (bukan dihapus) lalu diganti;
-     * bila jumlahnya sama, tidak ada yang ditulis. Upload ulang tidak pernah terhitung dobel.
-     * Tool dikunci berurutan berdasarkan ID agar tidak deadlock dengan input lain.
-     *
-     * @param  list<array{tool_id: int, usage_date: string, usage_at: string, qty: int, pic_name: string, notes: ?string}>  $entries
-     * @return array{batch_no: string, inserted: int, updated: int, unchanged: int, tools: int, total_qty: int}
+     * @param  list<array{tool_id: int, usage_date: string, usage_at: string, reading_from?: ?string, reading_key?: ?string, qty: int, pic_name: string, notes: ?string, batch_no: ?string}>  $entries
+     * @param  list<ToolUsageLog>  $cancel
+     * @return array{inserted: int, updated: int, tools: int, total_qty: int}
      */
-    public function importMachineResult(array $entries, string $batchNo, string $cancelledBy): array
+    public function replaceProductionUsage(array $entries, array $cancel, string $cancelledBy, string $reason): array
     {
-        return DB::transaction(function () use ($entries, $batchNo, $cancelledBy): array {
-            $toolIds = array_values(array_unique(array_map(fn (array $row): int => (int) $row['tool_id'], $entries)));
+        return DB::transaction(function () use ($entries, $cancel, $cancelledBy, $reason): array {
+            $toolIds = array_values(array_unique([
+                ...array_map(fn (array $row): int => (int) $row['tool_id'], $entries),
+                ...array_map(fn (ToolUsageLog $log): int => $log->tool_id, $cancel),
+            ]));
             sort($toolIds);
 
             $tools = ToolsInventory::query()->whereIn('id', $toolIds)->orderBy('id')->lockForUpdate()->get()->keyBy('id');
@@ -149,42 +151,18 @@ final class ToolLifeService
                 ]);
             }
 
-            $groups = [];
-
-            foreach ($entries as $entry) {
-                $groups[self::usageKey((int) $entry['tool_id'], $entry['usage_at'])][] = $entry;
-            }
-
-            $existing = self::existingMachineResult($toolIds, array_column($entries, 'usage_at'));
-            $cancelIds = [];
-            $write = [];
-            $unchanged = 0;
-
-            foreach ($groups as $key => $rows) {
-                $old = $existing[$key] ?? null;
-
-                if ($old !== null && $old['qty'] === array_sum(array_column($rows, 'qty'))) {
-                    $unchanged += count($rows);
-
-                    continue;
-                }
-
-                array_push($cancelIds, ...($old['ids'] ?? []));
-                array_push($write, ...$rows);
-            }
-
-            foreach (array_chunk($cancelIds, 500) as $chunk) {
+            foreach (array_chunk(array_map(fn (ToolUsageLog $log): int => $log->id, $cancel), 500) as $chunk) {
                 ToolUsageLog::query()->whereIn('id', $chunk)->update([
                     'cancelled_at' => now(),
                     'cancelled_by' => self::clean($cancelledBy),
-                    'cancel_reason' => "Diupdate import {$batchNo}",
+                    'cancel_reason' => mb_substr($reason, 0, 255),
                     'updated_at' => now(),
                 ]);
             }
 
             $byTool = [];
 
-            foreach ($write as $entry) {
+            foreach ($entries as $entry) {
                 $byTool[(int) $entry['tool_id']][] = $entry;
             }
 
@@ -216,15 +194,18 @@ final class ToolLifeService
                     $insert[] = [
                         'tool_id' => $toolId,
                         'type' => UsageType::Usage->value,
-                        'source' => UsageSource::MachineResult->value,
+                        'source' => UsageSource::ProductionReport->value,
                         'usage_date' => $model->fromDateTime(Carbon::parse($row['usage_date'])->startOfDay()),
                         'usage_at' => $model->fromDateTime(Carbon::parse($row['usage_at'])),
+                        'reading_from' => $model->fromDateTime(Carbon::parse($row['reading_from'] ?? $row['usage_at'])),
+                        'reading_key' => $row['reading_key'] ?? null,
+                        'source_qty' => (int) $row['qty'],
                         'qty' => (int) $row['qty'],
                         'life_used_before' => $before,
                         'life_used_after' => $running,
                         'pic_name' => self::clean($row['pic_name']),
                         'notes' => self::clean($row['notes'] ?? null),
-                        'batch_no' => $batchNo,
+                        'batch_no' => $row['batch_no'],
                         'user_id' => $userId,
                         'created_at' => $now,
                         'updated_at' => $now,
@@ -241,10 +222,8 @@ final class ToolLifeService
             }
 
             return [
-                'batch_no' => $batchNo,
                 'inserted' => count($insert),
-                'updated' => count($cancelIds),
-                'unchanged' => $unchanged,
+                'updated' => count($cancel),
                 'tools' => count($byTool),
                 'total_qty' => array_sum(array_column($insert, 'qty')),
             ];
@@ -252,79 +231,40 @@ final class ToolLifeService
     }
 
     /**
-     * Baris Machine Result aktif per kunci tool + usage_at (untuk update & preview).
+     * Simulasi hasil plan() (preview, tidak menulis DB): setelah = sekarang − baris lama yang akan
+     * diganti + baris baru. Multi-station: dihitung per station aktif; hasil tool = station terburuk.
      *
      * @param  list<int>  $toolIds
-     * @param  list<string>  $usageAts  "Y-m-d H:i:s"
-     * @return array<string, array{ids: list<int>, qty: int, usage_date: string}>
+     * @param  list<array{tool_id: int, usage_date: string, usage_at: string, qty: int}>  $entries
+     * @param  list<ToolUsageLog>  $cancel
+     * @return array<int, array{life_used_before: int, life_used_after: int, tracked: bool, cycle_start: ?array<string, mixed>}>
      */
-    public static function existingMachineResult(array $toolIds, array $usageAts): array
+    public function projectUsage(array $toolIds, array $entries, array $cancel): array
     {
-        if ($toolIds === [] || $usageAts === []) {
-            return [];
+        $added = [];
+        $removed = [];
+        $result = [];
+
+        foreach ($entries as $entry) {
+            $added[$entry['tool_id']][] = $entry;
         }
 
-        $wanted = array_flip($usageAts);
-        $result = [];
+        foreach ($cancel as $log) {
+            $removed[$log->tool_id][] = $log;
+        }
 
-        ToolUsageLog::query()->active()
-            ->where('source', UsageSource::MachineResult->value)
-            ->whereIn('tool_id', $toolIds)
-            ->where('usage_at', '>=', min($usageAts))
-            ->where('usage_at', '<=', max($usageAts))
-            ->select(['id', 'tool_id', 'usage_date', 'usage_at', 'qty'])
-            ->lazyById(1000)
-            ->each(function (ToolUsageLog $log) use (&$result, $wanted): void {
-                $at = $log->usage_at?->format('Y-m-d H:i:s');
-
-                if ($at === null || ! isset($wanted[$at])) {
-                    return;
-                }
-
-                $key = self::usageKey($log->tool_id, $at);
-                $result[$key] ??= ['ids' => [], 'qty' => 0, 'usage_date' => $log->usage_date->toDateString()];
-                $result[$key]['ids'][] = $log->id;
-                $result[$key]['qty'] += (int) $log->qty;
-            });
-
-        return $result;
-    }
-
-    public static function usageKey(int $toolId, string $usageAt): string
-    {
-        return $toolId.'|'.$usageAt;
-    }
-
-    /**
-     * Simulasi import Machine Result (preview, tidak menulis DB):
-     * setelah = sekarang − baris lama yang akan diganti + baris baru. Hanya baris SETELAH awal
-     * siklus (Ganti Tool terakhir) yang dihitung; tool belum dilacak tidak bertambah life.
-     *
-     * @param  array<int, list<array{usage_date: string, usage_at: string, qty: int}>>  $newRowsByTool  keyed by tool_id
-     * @param  array<string, array{ids: list<int>, qty: int, usage_date: string}>  $existing  dari existingMachineResult()
-     *                                                                                        Multi-station: dihitung per station aktif; hasil tool = station terburuk.
-     * @return array<int, array{life_used_before: int, life_used_after: int, tracked: bool, cycle_start: ?array<string, mixed>, cycles: list<array<string, mixed>>}>
-     */
-    public function projectMachineResult(array $newRowsByTool, array $existing): array
-    {
-        $result = [];
-
-        foreach (ToolsInventory::query()->whereIn('id', array_keys($newRowsByTool))->get(['id', 'life_used']) as $tool) {
+        foreach (ToolsInventory::query()->whereIn('id', $toolIds)->get(['id', 'life_used']) as $tool) {
             $cycles = $this->stationCycles($tool->id);
             $after = [];
 
             foreach ($cycles as $s => $cycle) {
                 $after[$s] = $cycle['life_used'];
-                $replaced = [];
 
-                foreach ($newRowsByTool[$tool->id] as $row) {
-                    $key = self::usageKey($tool->id, $row['usage_at']);
+                foreach ($removed[$tool->id] ?? [] as $log) {
+                    $after[$s] -= self::countsInCycle($cycle, $log->usage_date->toDateString(), $log->usage_at?->format('Y-m-d H:i:s'), $log->id) ? $log->qty : 0;
+                }
 
-                    if (isset($existing[$key]) && ! isset($replaced[$key])) {
-                        $replaced[$key] = true;
-                        $after[$s] -= self::countsInCycle($cycle, $existing[$key]['usage_date'], $row['usage_at']) ? $existing[$key]['qty'] : 0;
-                    }
-
+                foreach ($added[$tool->id] ?? [] as $row) {
                     $after[$s] += self::countsInCycle($cycle, $row['usage_date'], $row['usage_at']) ? (int) $row['qty'] : 0;
                 }
             }
@@ -337,7 +277,6 @@ final class ToolLifeService
                 'tracked' => $cycles !== [],
                 // Awal siklus station terburuk (untuk tampilan "dilacak sejak").
                 'cycle_start' => $worst === null ? null : $cycles[$worst],
-                'cycles' => array_values($cycles),
             ];
         }
 
@@ -367,18 +306,6 @@ final class ToolLifeService
         }
 
         return $cycles;
-    }
-
-    /** Pemakaian ini menambah life minimal satu station (siklus) yang sedang berjalan. */
-    public static function countsInAnyCycle(array $cycles, string $usageDate, ?string $usageAt): bool
-    {
-        foreach ($cycles as $cycle) {
-            if (self::countsInCycle($cycle, $usageDate, $usageAt)) {
-                return true;
-            }
-        }
-
-        return false;
     }
 
     /**
@@ -490,7 +417,7 @@ final class ToolLifeService
             $toolIds = ToolUsageLog::query()->active()->where('batch_no', $batchNo)
                 ->distinct()->orderBy('tool_id')->pluck('tool_id')->all();
 
-            if ($toolIds === []) {
+            if ($toolIds === [] && ! MachineReading::query()->where('batch_no', $batchNo)->exists()) {
                 throw ValidationException::withMessages(['usage' => "Batch {$batchNo} tidak punya input aktif (sudah dibatalkan / tidak ada)."]);
             }
 
@@ -500,12 +427,16 @@ final class ToolLifeService
                 'cancelled_at' => now(),
                 'cancelled_by' => self::clean($picName),
                 'cancel_reason' => self::clean($reason) ?? "Batal batch {$batchNo}",
+                'reading_locked' => false,
                 'updated_at' => now(),
             ]);
 
             foreach ($tools as $tool) {
                 $tool->forceFill(['life_used' => $this->recalculate($tool)])->save();
             }
+
+            // Angka mesin dari batch ini ikut dibuang, supaya tidak muncul lagi saat hitung ulang.
+            app(ProductionUsageService::class)->forgetBatch($batchNo, $picName);
 
             return $cancelled;
         }, StockMutationService::TRANSACTION_ATTEMPTS);
@@ -527,8 +458,9 @@ final class ToolLifeService
 
         return DB::transaction(function () use ($toolId, $usageDate, $picName, $notes, $damageReportId, $usageAt, $stationIds, $source): ToolUsageLog {
             $tool = $this->stock->lockTool($toolId);
-            ToolStationService::ensure($tool);
-            $this->recalculate($tool); // cache station segar sebelum dicatat sebagai qty siklus lama
+            $trackedSince = self::trackingStarts([$tool->id])[$tool->id] ?? null;
+            // Laporan terlambat: life siklus lama = sampai jam penggantian, bukan sampai sekarang.
+            $lifeAt = $this->stationLivesAt($tool, $usageAt);
 
             $stations = ToolStation::query()->where('tool_id', $tool->id)
                 ->when($stationIds !== null, fn ($query) => $query->whereIn('id', $stationIds))
@@ -545,8 +477,8 @@ final class ToolLifeService
                 'type' => UsageType::Reset,
                 'usage_date' => Carbon::parse($usageDate)->startOfDay(),
                 'usage_at' => $usageAt !== null ? Carbon::parse($usageAt) : null,
-                'qty' => (int) $station->life_used,
-                'life_used_before' => (int) $station->life_used,
+                'qty' => $lifeAt[$station->id] ?? 0,
+                'life_used_before' => $lifeAt[$station->id] ?? 0,
                 'life_used_after' => 0,
                 'pic_name' => self::clean($picName),
                 'notes' => self::clean($notes),
@@ -557,8 +489,39 @@ final class ToolLifeService
 
             $tool->forceFill(['life_used' => $this->recalculate($tool)])->save();
 
+            // Aktivasi pertama (atau lebih awal dari aktivasi lama): angka mesin yang sudah diupload
+            // sejak waktu itu langsung ikut tercatat, tanpa upload ulang.
+            if ($trackedSince === null || $usageDate <= $trackedSince['date']) {
+                app(ProductionUsageService::class)->backfill($tool, $usageAt ?? $usageDate.' 00:00:00', $trackedSince['date'] ?? null);
+                $tool->refresh();
+            }
+
             return $logs->first();
         }, StockMutationService::TRANSACTION_ATTEMPTS);
+    }
+
+    /**
+     * Life setiap station pada waktu tertentu (null = sekarang). Baris Production Report yang melewati
+     * jam itu dipecah dulu, supaya pemakaian setelahnya tidak ikut siklus lama.
+     *
+     * @return array<int, int> keyed by station_id; station yang belum dilacak = 0
+     */
+    public function stationLivesAt(ToolsInventory $tool, ?string $at): array
+    {
+        if ($at !== null) {
+            app(ProductionUsageService::class)->split($tool, $at);
+        }
+
+        ToolStationService::ensure($tool);
+        $tool->forceFill(['life_used' => $this->recalculate($tool)])->save();
+        $stationIds = ToolStation::query()->where('tool_id', $tool->id)->pluck('id')->all();
+        $lives = array_fill_keys($stationIds, 0);
+
+        foreach (self::lastResetsByStation($tool->id, $stationIds) as $stationId => $reset) {
+            $lives[$stationId] = $this->usageSince($tool->id, $reset, $at);
+        }
+
+        return $lives;
     }
 
     public function cancel(ToolUsageLog $log, string $picName, ?string $reason = null): ToolUsageLog
@@ -575,6 +538,9 @@ final class ToolLifeService
                 'cancelled_at' => now(),
                 'cancelled_by' => self::clean($picName),
                 'cancel_reason' => self::clean($reason),
+                // Dibatalkan manual → hitung ulang otomatis tidak menghidupkannya lagi.
+                'reading_locked' => $log->reading_key !== null,
+                'needs_check' => false,
             ])->save();
 
             $tool->forceFill(['life_used' => $this->recalculate($tool)])->save();
@@ -612,6 +578,8 @@ final class ToolLifeService
                 'cancelled_at' => now(),
                 'cancelled_by' => self::clean($picName),
                 'cancel_reason' => 'Dikoreksi: '.$reason,
+                'reading_locked' => false,
+                'needs_check' => false,
             ])->save();
 
             $tool->forceFill(['life_used' => $this->recalculate($tool)])->save();
@@ -634,12 +602,18 @@ final class ToolLifeService
                 batchNo: $log->batch_no,
                 source: $log->source,
                 corrects: $log,
+                usageAt: $log->usage_at?->format('Y-m-d H:i:s'),
             );
 
-            // Hasil koreksi baris Machine Result tetap memakai jam baris End aslinya →
-            // ikut diganti bila baris End itu diupload ulang dengan jumlah berbeda.
+            // Hasil koreksi baris import tetap memakai jam & asal mesin aslinya, dan dikunci:
+            // upload / hitung ulang berikutnya tidak menimpa angka admin, hanya menandai "perlu dicek".
             if ($log->usage_at !== null) {
-                $corrected->forceFill(['usage_at' => $log->usage_at])->save();
+                $corrected->forceFill([
+                    'reading_key' => $log->reading_key,
+                    'reading_from' => $log->reading_from,
+                    'source_qty' => $log->source_qty,
+                    'reading_locked' => $log->reading_key !== null,
+                ])->save();
             }
 
             return $corrected;
@@ -681,8 +655,8 @@ final class ToolLifeService
         return $worstLife ?? 0;
     }
 
-    /** Total USAGE aktif tool ini SETELAH RESET ini (aturan per jam / per tanggal). */
-    private function usageSince(int $toolId, ToolUsageLog $lastReset): int
+    /** Total USAGE aktif tool ini SETELAH RESET ini (aturan per jam / per tanggal), sampai $until bila diisi. */
+    private function usageSince(int $toolId, ToolUsageLog $lastReset, ?string $until = null): int
     {
         // Bandingkan dengan nilai mentah kolom agar format tanggal sama persis dengan yang tersimpan.
         $resetDate = $lastReset->getRawOriginal('usage_date');
@@ -701,10 +675,13 @@ final class ToolLifeService
                     return;
                 }
 
-                // Baris Machine Result punya jam → dibandingkan per jam; input aplikasi → per tanggal.
+                // Baris import punya jam → dibandingkan per jam; input aplikasi → per tanggal.
                 $query->where(fn ($timed) => $timed->whereNotNull('usage_at')->where('usage_at', '>', $resetAt))
                     ->orWhere(fn ($untimed) => $untimed->whereNull('usage_at')->where($byDate));
-            });
+            })
+            ->when($until !== null, fn ($query) => $query->where(fn ($range) => $range
+                ->where(fn ($timed) => $timed->whereNotNull('usage_at')->where('usage_at', '<=', $until))
+                ->orWhere(fn ($untimed) => $untimed->whereNull('usage_at')->whereDate('usage_date', '<=', substr((string) $until, 0, 10)))));
 
         return (int) $usage->sum('qty');
     }

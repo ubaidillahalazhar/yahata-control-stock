@@ -1,5 +1,5 @@
-import { Link } from '@inertiajs/react';
-import { ArrowDown, ArrowUp, Ban, FileSpreadsheet, Gauge, PencilLine, RotateCcw, SlidersHorizontal } from 'lucide-react';
+import { Link, router, usePage } from '@inertiajs/react';
+import { ArrowDown, ArrowUp, Ban, Check, FileSpreadsheet, Gauge, PencilLine, RotateCcw, SlidersHorizontal } from 'lucide-react';
 import { Button, cn } from '@/Components/ui';
 import { formatInt } from '@/lib/format';
 import { buildUrl } from '@/lib/urls';
@@ -12,6 +12,7 @@ import { buildUrl } from '@/lib/urls';
 export default function UsageLogTable({ logs, showTool = false, onCancel, onCorrect, sort = 'desc', onToggleSort }) {
     const hasActions = Boolean(onCancel || onCorrect);
     const ascending = sort === 'asc';
+    const isAdmin = Boolean(usePage().props.auth?.user?.is_admin);
 
     return (
         <table className="w-full text-sm">
@@ -111,6 +112,24 @@ export default function UsageLogTable({ logs, showTool = false, onCancel, onCorr
                                         <PencilLine className="size-3" /> KOREKSI dari {log.corrects.usage_date_display} ·{' '}
                                         {formatInt(log.corrects.qty)} pcs
                                     </p>
+                                )}
+                                {log.needs_check && (
+                                    <div className="mt-1 rounded bg-amber-50 px-1.5 py-1 text-[11px] text-amber-900 ring-1 ring-amber-600/30 ring-inset">
+                                        <p>
+                                            <b>PERLU DICEK</b> · hitungan sistem sekarang {formatInt(log.source_qty)} pcs
+                                        </p>
+                                        {isAdmin && (
+                                            <button
+                                                type="button"
+                                                onClick={() =>
+                                                    router.post(`/tool-usages/${log.id}/checked`, {}, { preserveScroll: true })
+                                                }
+                                                className="inline-flex items-center gap-1 font-semibold text-blue-700 underline"
+                                            >
+                                                <Check className="size-3" /> Angka koreksi sudah benar
+                                            </button>
+                                        )}
+                                    </div>
                                 )}
                                 {log.is_cancelled && (
                                     <p

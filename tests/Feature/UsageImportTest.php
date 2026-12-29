@@ -2,35 +2,33 @@
 
 namespace Tests\Feature;
 
+use App\Models\DamageReport;
+use App\Models\MachineReading;
 use App\Models\ToolsInventory;
 use App\Models\ToolUsageLog;
 use App\Models\UsageImportBatch;
 use App\Services\ToolLifeService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
-use PhpOffice\PhpSpreadsheet\Cell\DataType;
+use Illuminate\Testing\TestResponse;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
 use PHPUnit\Framework\Attributes\Test;
+use Tests\BuildsProductionReport;
 use Tests\TestCase;
 
 /**
- * Import Pemakaian Life Time (Day) dari export Machine Result.
+ * Import Pemakaian Life Time (Day) dari export Production Report.
  */
 class UsageImportTest extends TestCase
 {
+    use BuildsProductionReport;
     use RefreshDatabase;
-
-    /** Urutan & judul kolom seperti export Machine Result asli (sebagian). */
-    private const HEADINGS = [
-        'Machine Group', 'Machine Name', 'Input Date', 'Status', 'Start/End', 'Input User', 'Operator',
-        'J/O No.', 'Lot No.', 'Part No.', 'Part Name', 'Shift', "Result Q'ty (Pcs)", "Result Q'ty (Kg)",
-    ];
 
     private const PART = '983951-09011-C';
 
-    /** @var list<string> */
-    private array $files = [];
+    /** Cycle pertama BF-01 dari file asli. */
+    private const FIRST_CYCLE = [['08:00', 3100], ['09:00', 6300], ['10:00', 9500], ['13:00', 10500], ['14:00', 13600]];
 
     private ToolsInventory $chuck;
 
@@ -45,222 +43,427 @@ class UsageImportTest extends TestCase
         $this->travelTo('2026-11-24 10:00:00');
 
         // Penulisan Machine Name di master berbeda urutan & tanda baca — tetap satu mesin.
-        $this->chuck = ToolsInventory::factory()->create([
-            'machine_name' => 'CBP-136 (BF-01)', 'part_no' => self::PART,
-            'tools_name_yes' => 'CBP136 1# CUK COLLAR 19.9', 'tools_name' => 'CHUCK FINGER', 'life_time' => 200_000,
-        ]);
-        $this->cutDie = ToolsInventory::factory()->create([
-            'machine_name' => 'BF-01 CBP-136', 'part_no' => self::PART,
-            'tools_name_yes' => 'BF-01 CBP-1361# CUT OF DIE', 'tools_name' => 'CUT OF DIE', 'life_time' => 1_000_000,
-        ]);
-        // Mesin sama, part lain → tidak bertambah.
-        $this->otherPart = ToolsInventory::factory()->create([
-            'machine_name' => 'CBP-136 (BF-01)', 'part_no' => 'X4609532',
-            'tools_name_yes' => 'CBP136 1# CUK X460', 'tools_name' => 'CHUCK FINGER', 'life_time' => 200_000,
-        ]);
+        $this->chuck = $this->tool('BF-01 CBP-136', self::PART, 200_000);
+        $this->cutDie = $this->tool('CBP-136 (BF-01)', self::PART, 1_000_000);
+        $this->otherPart = $this->tool('BF-01 CBP-136', 'X4609532', 200_000);
 
-        // Ketiganya sudah dilacak (pernah diganti lewat form) sejak awal tahun.
         foreach ([$this->chuck, $this->cutDie, $this->otherPart] as $tool) {
             $this->activateLife($tool);
         }
     }
 
-    protected function tearDown(): void
+    private function tool(string $machine, string $part, int $lifeTime = 1_000_000): ToolsInventory
     {
-        foreach ($this->files as $file) {
-            @unlink($file);
-        }
-
-        parent::tearDown();
+        return ToolsInventory::factory()->create(['machine_name' => $machine, 'part_no' => $part, 'life_time' => $lifeTime, 'current_stock' => 9]);
     }
 
-    /** Pasangan baris Start + End satu J/O (Operator hanya di baris Start, seperti export asli). */
-    private function job(string $jo, string $start, string $end, mixed $qty, string $operator = 'nanda ferry', string $machine = 'CBP-136 (BF-01)', string $part = self::PART, string $inputUser = 'admin prod'): array
+    /** @return list<list<mixed>> */
+    private function cycle(array $hours, string $date = '04/Nov/2026'): array
     {
-        $lot = "LOT-{$jo}";
-
-        return [
-            ['BF', $machine, $start, 'Running', 'Start', $inputUser, $operator, $jo, $lot, $part, 'Collar', 'DAY', 0, 0],
-            ['BF', $machine, $end, 'Running', 'End', $inputUser, '', $jo, $lot, $part, 'Collar', 'DAY', $qty, 0],
-        ];
+        return array_map(fn (array $hour): array => $this->hour("{$date} {$hour[0]}", $hour[1]), $hours);
     }
 
-    /**
-     * @param  list<list<mixed>>  $rows
-     * @param  list<list<mixed>>  $above  baris tambahan di atas judul
-     */
-    private function file(array $rows, array $above = []): UploadedFile
+    /** @return list<int> pemakaian aktif tool ini, urut waktu */
+    private function usage(ToolsInventory $tool): array
     {
-        $spreadsheet = new Spreadsheet;
-        $sheet = $spreadsheet->getActiveSheet();
-        $sheet->setTitle('Machine Result');
+        return ToolUsageLog::query()->active()->where('tool_id', $tool->id)->where('type', 'USAGE')
+            ->orderBy('usage_at')->pluck('qty')->all();
+    }
 
-        foreach ([...$above, self::HEADINGS, ...$rows] as $r => $row) {
-            foreach (array_values($row) as $c => $value) {
-                if ($value === null) {
-                    continue;
-                }
+    private function replaceNew(ToolsInventory $tool, array $override = []): TestResponse
+    {
+        return $this->post('/damage-reports', [
+            'tool_id' => $tool->id, 'operator_name' => 'Operator', 'shift' => 1, 'qty_replaced' => 1,
+            'actual_shot_count' => 0, 'damage_reason' => 'CHIPPING', 'action' => 'REPLACE_NEW', ...$override,
+        ]);
+    }
 
-                // Input Date di export asli = teks "dd/mm/yyyy HH:MM".
-                $cell = $sheet->getCell([$c + 1, $r + 1]);
-                is_string($value) ? $cell->setValueExplicit($value, DataType::TYPE_STRING) : $cell->setValue($value);
+    #[Test]
+    public function only_the_last_value_of_each_cycle_counts_for_every_tool_of_that_machine_and_part(): void
+    {
+        $preview = $this->previewReport([
+            ...$this->cycle(self::FIRST_CYCLE),
+            ...$this->cycle([['15:00', 3300], ['16:00', 6900], ['17:00', 8800]]),
+        ]);
+
+        $this->assertSame([13_600, 8_800], array_column($preview['rows'], 'qty'));
+        $this->assertSame('08:00–14:00', $preview['rows'][0]['time_display']);
+        $this->assertSame(2, $preview['rows'][0]['recorded_tools']);
+        $this->assertSame(0, MachineReading::query()->count(), 'Preview tidak menulis data');
+
+        $this->applyReport($preview)->assertSessionHasNoErrors()->assertSessionHas('success');
+
+        $this->assertSame([13_600, 8_800], $this->usage($this->chuck));
+        $this->assertSame(22_400, $this->chuck->fresh()->life_used);
+        $this->assertSame(22_400, $this->cutDie->fresh()->life_used);
+        $this->assertSame(0, $this->otherPart->fresh()->life_used);
+        $this->assertSame(8, MachineReading::query()->count(), 'Angka per jam disimpan sekali, bukan per tool');
+
+        $log = ToolUsageLog::query()->where('tool_id', $this->chuck->id)->where('qty', 8_800)->firstOrFail();
+        $this->assertSame('production_report', $log->source->value);
+        $this->assertSame('2026-11-04 17:00', $log->usage_at->format('Y-m-d H:i'));
+        $this->assertSame('Saipul', $log->pic_name);
+        $this->assertSame([13_600, 22_400], [$log->life_used_before, $log->life_used_after]);
+        $this->assertSame(22_400, ToolLifeService::monthlyActuals($this->chuck->id, ['2026-11'])['2026-11']['actual_qty']);
+        $this->assertSame('Batch 1 Production Report', UsageImportBatch::query()->firstOrFail()->label());
+    }
+
+    #[Test]
+    public function job_order_and_comment_are_ignored(): void
+    {
+        // J/O berganti tanpa angka turun = cycle yang sama; komentar "total" bukan patokan.
+        $this->importReport([
+            $this->hour('11/Nov/2026 19:00', 14_700, jo: '43377-1'),
+            $this->hour('11/Nov/2026 19:55', 17_000, jo: '43432-1', comment: 'TOTAL 99.999 PCS'),
+        ]);
+
+        $this->assertSame([17_000], $this->usage($this->chuck));
+    }
+
+    #[Test]
+    public function a_cycle_crossing_midnight_is_split_per_day(): void
+    {
+        $this->importReport([
+            $this->hour('04/Nov/2026 21:00', 2_000), $this->hour('04/Nov/2026 23:00', 9_200),
+            $this->hour('05/Nov/2026 00:00', 12_800), $this->hour('05/Nov/2026 02:40', 22_400),
+        ]);
+
+        $logs = ToolUsageLog::query()->where('tool_id', $this->chuck->id)->where('type', 'USAGE')->orderBy('usage_at')->get();
+        $this->assertSame([['2026-11-04', 9_200], ['2026-11-05', 13_200]], $logs->map(fn ($log): array => [$log->usage_date->toDateString(), $log->qty])->all());
+    }
+
+    #[Test]
+    public function two_values_in_the_same_hour_are_read_from_small_to_large(): void
+    {
+        $this->importReport($this->cycle([['10:00', 1400], ['10:00', 700], ['11:00', 2100], ['13:50', 4100]]));
+
+        $this->assertSame([4_100], $this->usage($this->chuck));
+    }
+
+    #[Test]
+    public function hourly_machines_count_every_value_and_aliases_are_matched(): void
+    {
+        $grinding = $this->activateLife($this->tool('GD MY760', 'P1'));
+        $slitter = $this->activateLife($this->tool('SL-01 (SLITTER NO 1)', 'P1'));
+        $nut = $this->activateLife($this->tool('NF-01 NF-19', 'P1'));
+        $rows = [];
+
+        foreach (['GR-01 (MY-7640)', 'SL-01 (SLITTER NO 1)', 'NF-01 (NF-19B)'] as $machine) {
+            foreach ([['08:00', 100], ['09:00', 240], ['10:00', 240], ['11:00', 100], ['11:00', 100]] as [$time, $qty]) {
+                $rows[] = $this->hour("04/Nov/2026 {$time}", $qty, $machine, 'P1');
             }
         }
 
-        $path = tempnam(sys_get_temp_dir(), 'mr').'.xlsx';
-        (new Xlsx($spreadsheet))->save($path);
-        $this->files[] = $path;
+        $this->importReport($rows);
 
-        return new UploadedFile($path, 'Machine_Result.xlsx', null, null, true);
-    }
-
-    /**
-     * @return array<string, mixed>
-     */
-    private function preview(array $rows, string $startDate = '2026-11-01', array $above = []): array
-    {
-        $this->post('/sync/usage-preview', ['usage_file' => $this->file($rows, $above), 'start_date' => $startDate])
-            ->assertSessionHasNoErrors();
-
-        return session('usage_preview');
-    }
-
-    private function apply(array $preview, array $includeRows = []): \Illuminate\Testing\TestResponse
-    {
-        return $this->post('/sync/usage-apply', ['token' => $preview['token'], 'include_rows' => $includeRows]);
+        $this->assertSame(780, $grinding->fresh()->life_used, 'GR: setiap Q\'ty dihitung, termasuk dua kali di jam yang sama');
+        $this->assertSame(780, $slitter->fresh()->life_used);
+        $this->assertSame(340, $nut->fresh()->life_used, 'NF: per cycle (240 + 100)');
     }
 
     #[Test]
-    public function each_end_row_adds_its_result_to_every_tool_of_that_machine_and_part(): void
+    public function rows_without_machine_or_quantity_and_machines_outside_the_master_are_skipped(): void
     {
-        $preview = $this->preview([
-            ...$this->job('42684-1', '02/11/2026 00:00', '02/11/2026 01:00', 22400),
-            ...$this->job('42685-1', '02/11/2026 18:00', '03/11/2026 08:00', 21900, operator: 'IIS '),
-            ...$this->job('42686-1', '28/10/2026 08:00', '31/10/2026 08:00', 5000),                       // sebelum mulai tanggal
-            ...$this->job('50001-1', '05/11/2026 08:00', '05/11/2026 10:00', 4000, machine: 'NT-3B (GR-02)'), // mesin tidak di master
+        $preview = $this->previewReport([
+            $this->hour('04/Nov/2026 07:00', ''),
+            $this->hour('04/Nov/2026 08:00', 3_100),
+            $this->hour('04/Nov/2026 08:30', 9_999, machine: ''),
+            $this->hour('04/Nov/2026 09:00', 500, machine: 'SM-03 (COLLAR SORTING MACHINE)'),
+            $this->hour('04/Nov/2026 10:00', 800, machine: 'SM-03 (COLLAR SORTING MACHINE)'),
+            $this->hour('04/Nov/2026 09:00', 'rusak', machine: 'SM-03 (COLLAR SORTING MACHINE)'),
         ]);
 
-        $this->assertSame(2, $preview['summary']['end_rows']);
-        $this->assertSame(0, $preview['summary']['error_rows']);
-        $this->assertSame(1, $preview['summary']['before_start_rows']);
-        $this->assertSame(2, $preview['summary']['new_rows']);
-        $this->assertSame(2, $preview['summary']['tools']);
-        $this->assertSame('nanda ferry', $preview['rows'][0]['pic_name'], 'Operator dari baris Start pasangannya');
-        $this->assertSame('IIS', $preview['rows'][1]['pic_name']);
-        $this->assertSame([$this->chuck->id, $this->cutDie->id], $preview['rows'][0]['tool_ids']);
-        $this->assertSame([['machine_name' => 'NT-3B (GR-02)', 'part_no' => self::PART, 'reason' => 'Mesin tidak ada di master', 'end_rows' => 1, 'qty' => 4000]], $preview['skipped']);
-        $this->assertSame(0, ToolUsageLog::query()->where('type', 'USAGE')->count(), 'Preview tidak menulis data');
-
-        $this->apply($preview)->assertSessionHasNoErrors()->assertSessionHas('success');
-
-        $this->assertSame(44_300, $this->chuck->fresh()->life_used);
-        $this->assertSame(44_300, $this->cutDie->fresh()->life_used);
-        $this->assertSame(0, $this->otherPart->fresh()->life_used);
-        $this->assertSame(4, ToolUsageLog::query()->where('type', 'USAGE')->count());
-
-        $log = ToolUsageLog::query()->where('tool_id', $this->chuck->id)->where('qty', 21_900)->firstOrFail();
-        $this->assertSame('2026-11-03', $log->usage_date->toDateString(), 'Tanggal = Input Date baris End');
-        $this->assertSame('machine_result', $log->source->value);
-        $this->assertSame('2026-11-03 08:00', $log->usage_at->format('Y-m-d H:i'), 'Jam baris End ikut disimpan');
-        $this->assertStringContainsString('J/O 42685-1', $log->notes);
-        $this->assertSame(22_400, $log->life_used_before);
-        $this->assertSame(44_300, $log->life_used_after);
-
-        $actual = ToolLifeService::monthlyActuals($this->chuck->id, ['2026-11']);
-        $this->assertSame(44_300, $actual['2026-11']['actual_qty']);
+        $this->assertSame([3_100], array_column($preview['rows'], 'qty'));
+        $this->assertSame(1, $preview['summary']['blank_machine_rows']);
+        $this->assertSame([[
+            'machine_name' => 'SM-03 (COLLAR SORTING MACHINE)', 'part_no' => self::PART,
+            'reason' => 'Mesin tidak ada di master', 'rows' => 2, 'qty' => 800,
+        ]], $preview['skipped']);
     }
 
     #[Test]
-    public function only_end_rows_from_the_start_date_are_taken(): void
+    public function the_value_before_the_start_date_is_only_a_baseline(): void
     {
-        $preview = $this->preview([
-            ...$this->job('1-1', '14/11/2026 00:00', '14/11/2026 23:59', 100), // sebelum 15/11 → diabaikan
-            ...$this->job('2-1', '14/11/2026 22:00', '15/11/2026 00:30', 200), // End 15/11 → diambil
-        ], startDate: '2026-11-15');
-
-        $this->assertSame(1, $preview['summary']['before_start_rows']);
-        $this->assertSame([200], array_column($preview['rows'], 'qty'));
-        $this->assertSame('15/11/2026', $preview['start_label']);
-    }
-
-    #[Test]
-    public function several_end_rows_on_one_day_are_kept_apart_by_their_time(): void
-    {
-        // Gambar dari user: 1 operator, 4 baris End di tanggal 02/11 → 4 × 22.400, bukan 22.400.
         $rows = [
-            ...$this->job('42684-1', '02/11/2026 00:00', '02/11/2026 01:00', 22400),
-            ...$this->job('42685-1', '02/11/2026 02:00', '02/11/2026 03:00', 22400),
-            ...$this->job('42686-1', '02/11/2026 04:00', '02/11/2026 05:00', 22400),
-            ...$this->job('42691-1', '02/11/2026 05:05', '02/11/2026 09:00', 22400),
+            $this->hour('04/Nov/2026 21:00', 2_000), $this->hour('04/Nov/2026 23:00', 9_200),
+            $this->hour('05/Nov/2026 00:00', 12_800), $this->hour('05/Nov/2026 02:40', 22_400),
         ];
+        $this->importReport($rows, '2026-11-05');
+        $this->assertSame([13_200], $this->usage($this->chuck), 'Bukan 22.400');
 
-        $preview = $this->preview($rows);
-        $this->assertSame(4, $preview['summary']['new_rows']);
-        $this->assertSame(0, $preview['summary']['held_rows']);
-        $this->apply($preview)->assertSessionHasNoErrors();
-
-        $this->assertSame(89_600, $this->chuck->fresh()->life_used);
-        $this->assertSame(4, ToolUsageLog::query()->where('type', 'USAGE')->where('tool_id', $this->chuck->id)->count());
+        // Mulai tanggal dimundurkan → hari sebelumnya ikut masuk, hari ini tidak dobel.
+        $this->importReport($rows, '2026-11-04');
+        $this->assertSame([9_200, 13_200], $this->usage($this->chuck));
     }
 
     #[Test]
-    public function reuploading_the_same_rows_updates_instead_of_adding(): void
+    public function reuploading_never_counts_twice_and_a_running_cycle_is_continued(): void
     {
-        $this->apply($this->preview([
-            ...$this->job('42684-1', '02/11/2026 00:00', '02/11/2026 01:00', 22400),
-            ...$this->job('42685-1', '02/11/2026 02:00', '02/11/2026 03:00', 22400),
-        ]))->assertSessionHasNoErrors();
-        $firstBatch = ToolUsageLog::query()->whereNotNull('batch_no')->value('batch_no');
-        $this->assertSame(44_800, $this->chuck->fresh()->life_used);
+        $this->importReport($this->cycle(array_slice(self::FIRST_CYCLE, 0, 3)));
+        $this->assertSame([9_500], $this->usage($this->chuck));
 
-        // Upload ulang file yang sama persis → semua "sama", tidak ada yang ditulis.
-        $this->travel(1)->minutes();
-        $same = $this->preview([
-            ...$this->job('42684-1', '02/11/2026 00:00', '02/11/2026 01:00', 22400),
-            ...$this->job('42685-1', '02/11/2026 02:00', '02/11/2026 03:00', 22400),
+        $this->importReport($this->cycle(self::FIRST_CYCLE));
+        $this->assertSame([13_600], $this->usage($this->chuck), 'Cycle berlanjut: 9.500 diganti 13.600');
+
+        $same = $this->previewReport($this->cycle(self::FIRST_CYCLE));
+        $this->assertSame(['same'], array_column($same['rows'], 'status'));
+        $this->applyReport($same)->assertSessionHas('success', 'Tidak ada perubahan: isi file sama persis dengan import sebelumnya.');
+        $this->assertSame(2, UsageImportBatch::query()->count());
+
+        // File lanjutan saja (tanpa jam sebelumnya) tetap menyambung angka yang tersimpan.
+        $this->importReport($this->cycle([['15:00', 15_000]]));
+        $this->assertSame([15_000], $this->usage($this->chuck));
+
+        // Angka diperbaiki di sistem produksi: jam 14:00 salah part → pindah ke part lain.
+        $changed = $this->previewReport([
+            ...$this->cycle(array_slice(self::FIRST_CYCLE, 0, 4)),
+            $this->hour('04/Nov/2026 14:00', 13_600, part: 'X4609532'),
+            $this->hour('04/Nov/2026 15:00', 15_000, part: 'X4609532'),
         ]);
-        $this->assertSame(['same', 'same'], array_column($same['rows'], 'status'));
-        $this->apply($same)->assertSessionHasNoErrors()->assertSessionHas('success', 'Tidak ada perubahan: semua baris sama persis dengan import sebelumnya.');
-        $this->assertSame(4, ToolUsageLog::query()->where('type', 'USAGE')->count());
+        $this->assertSame(15_000, $changed['tools'][0]['life_used_before']);
+        $this->assertSame(10_500, $changed['tools'][0]['life_used_after']);
+        $this->applyReport($changed)->assertSessionHasNoErrors();
+        $this->assertSame([10_500], $this->usage($this->chuck));
+        $this->assertSame([15_000], $this->usage($this->otherPart));
 
-        // Jumlah 01:00 berubah + baris baru 05:00 (mulai tanggal lain tidak masalah).
-        $this->travel(1)->minutes();
-        $changed = $this->preview([
-            ...$this->job('42684-1', '02/11/2026 00:00', '02/11/2026 01:00', 20000),
-            ...$this->job('42685-1', '02/11/2026 02:00', '02/11/2026 03:00', 22400),
-            ...$this->job('42686-1', '02/11/2026 04:00', '02/11/2026 05:00', 1000),
-        ], startDate: '2026-11-02');
-        $this->assertSame(['changed', 'same', 'new'], array_column($changed['rows'], 'status'));
-        $this->assertSame(22_400, $changed['rows'][0]['old_qty']);
-        $this->assertSame(44_800, $changed['tools'][0]['life_used_before']);
-        $this->assertSame(43_400, $changed['tools'][0]['life_used_after'], 'Baris lama tidak ikut dihitung');
-
-        $this->apply($changed)->assertSessionHasNoErrors();
-
-        $this->assertSame(43_400, $this->chuck->fresh()->life_used, 'Tidak terhitung dobel');
-        $old = ToolUsageLog::query()->where('batch_no', $firstBatch)->where('tool_id', $this->chuck->id)->where('qty', 22_400)->orderBy('id')->firstOrFail();
-        $this->assertTrue($old->isCancelled(), 'Baris lama dibatalkan, bukan dihapus');
-        $this->assertStringContainsString('Diupdate import', $old->cancel_reason);
-        $this->assertFalse(ToolUsageLog::query()->where('batch_no', $firstBatch)->where('qty', 22_400)->where('usage_at', '2026-11-02 03:00:00')->firstOrFail()->isCancelled(), 'Baris yang sama tidak disentuh');
+        $old = ToolUsageLog::query()->where('tool_id', $this->chuck->id)->where('qty', 9_500)->firstOrFail();
+        $this->assertStringContainsString('Diupdate import', $old->cancel_reason, 'Dibatalkan, bukan dihapus');
     }
 
     #[Test]
-    public function correction_of_an_imported_row_keeps_its_time_key(): void
+    public function a_late_replacement_report_moves_the_rest_of_the_cycle_to_the_new_tool(): void
     {
-        $this->apply($this->preview($this->job('42684-1', '02/11/2026 00:00', '02/11/2026 01:00', 22400)));
-        $log = ToolUsageLog::query()->where('type', 'USAGE')->where('tool_id', $this->chuck->id)->firstOrFail();
+        $this->importReport($this->cycle(self::FIRST_CYCLE));
 
+        $this->replaceNew($this->chuck, ['replaced_at' => '2026-11-04T11:00', 'actual_shot_count' => 9_500])->assertSessionHasNoErrors();
+
+        $this->assertSame([9_500, 4_100], $this->usage($this->chuck));
+        $this->assertSame(4_100, $this->chuck->fresh()->life_used, 'Tool baru: 13.600 − 9.500');
+        $this->assertSame(13_600, $this->cutDie->fresh()->life_used, 'Tool lain tidak berubah');
+        $report = DamageReport::query()->latest('id')->firstOrFail();
+        $this->assertSame(9_500, $report->system_shot_count, 'Pembanding counter = life sampai jam 11:00');
+        $this->assertSame(0, $report->shot_variance);
+
+        // Upload ulang file yang sama → pembagian tetap, tidak dobel, tidak ada yang ditahan.
+        $preview = $this->previewReport($this->cycle(self::FIRST_CYCLE));
+        $this->assertSame(0, $preview['summary']['held_rows']);
+        $this->applyReport($preview)->assertSessionHasNoErrors();
+        $this->assertSame([9_500, 4_100], $this->usage($this->chuck));
+    }
+
+    #[Test]
+    public function replacement_time_must_be_after_the_last_one_and_not_in_the_future(): void
+    {
+        $this->replaceNew($this->chuck, ['replaced_at' => '2026-11-24T10:30'])->assertSessionHasErrors('replaced_at');
+        $this->replaceNew($this->chuck, ['replaced_at' => '2025-12-31T10:00'])->assertSessionHasErrors('replaced_at');
+        $this->assertSame(0, DamageReport::query()->count());
+    }
+
+    #[Test]
+    public function a_tool_replaced_before_the_upload_only_gets_the_rest_of_the_cycle(): void
+    {
+        $this->travelTo('2026-11-04 11:00:00');
+        $this->replaceNew($this->chuck)->assertSessionHasNoErrors();
+        $this->travelTo('2026-11-24 10:00:00');
+
+        $preview = $this->previewReport($this->cycle(self::FIRST_CYCLE));
+        $this->assertSame('04/11/2026 11:00', $preview['rows'][0]['held_tools'][$this->chuck->id]['until']);
+        $this->applyReport($preview)->assertSessionHasNoErrors();
+
+        $this->assertSame([4_100], $this->usage($this->chuck), 'Bagian sebelum 11:00 ditahan: sudah tercakup counter laporan');
+        $this->assertSame(4_100, $this->chuck->fresh()->life_used);
+        $this->assertSame([13_600], $this->usage($this->cutDie));
+
+        // Dicentang "Tetap masukkan" → masuk riwayat siklus lama, life tool baru tetap 4.100.
+        $preview = $this->previewReport($this->cycle(self::FIRST_CYCLE));
+        $this->applyReport($preview, [$preview['rows'][0]['row']])->assertSessionHasNoErrors();
+        $this->assertSame([9_500, 4_100], $this->usage($this->chuck));
+        $this->assertSame(4_100, $this->chuck->fresh()->life_used);
+    }
+
+    #[Test]
+    public function usage_is_kept_for_inactive_tools_and_added_when_life_is_activated_later(): void
+    {
+        $late = $this->tool('BF-01 CBP-136', self::PART);
+        $this->importReport($this->cycle(self::FIRST_CYCLE));
+        $this->assertSame([], $this->usage($late));
+
+        $this->replaceNew($late, ['replaced_at' => '2026-11-04T11:00', 'actual_shot_count' => null])->assertSessionHasNoErrors();
+
+        $this->assertSame([4_100], $this->usage($late), 'Tanpa upload ulang');
+        $this->assertSame(4_100, $late->fresh()->life_used);
+    }
+
+    #[Test]
+    public function a_file_can_be_stored_even_when_no_tool_is_active_yet(): void
+    {
+        ToolUsageLog::query()->where('type', 'RESET')->update(['cancelled_at' => now()]);
+        $preview = $this->previewReport($this->cycle(self::FIRST_CYCLE));
+        $this->assertSame(['inactive'], array_column($preview['rows'], 'status'));
+
+        $this->applyReport($preview)->assertSessionHasNoErrors()
+            ->assertSessionHas('success', fn (string $message): bool => str_contains($message, '5 angka mesin'));
+        $this->assertSame([], $this->usage($this->chuck));
+        $this->assertSame(5, MachineReading::query()->count());
+    }
+
+    #[Test]
+    public function an_admin_correction_is_never_overwritten_only_flagged(): void
+    {
+        $this->importReport($this->cycle(array_slice(self::FIRST_CYCLE, 0, 3)));
+        $log = ToolUsageLog::query()->active()->where('type', 'USAGE')->where('tool_id', $this->chuck->id)->firstOrFail();
         $this->post("/tool-usages/{$log->id}/correct", [
-            'usage_date' => '2026-11-02', 'qty' => 2240, 'pic_name' => 'Admin', 'reason' => 'salah ketik',
+            'usage_date' => '2026-11-04', 'qty' => 9_000, 'pic_name' => 'Admin', 'reason' => 'salah catat',
         ])->assertSessionHasNoErrors();
-        $this->assertSame('2026-11-02 01:00', ToolUsageLog::query()->latest('id')->first()->usage_at->format('Y-m-d H:i'));
 
-        // File asli diupload ulang → dianggap berubah (2.240 → 22.400) dan mengganti hasil koreksi, tidak dobel.
-        $preview = $this->preview($this->job('42684-1', '02/11/2026 00:00', '02/11/2026 01:00', 22400));
-        $this->assertSame('changed', $preview['rows'][0]['status']);
-        $this->apply($preview)->assertSessionHasNoErrors();
+        // File sama → tidak ditandai.
+        $this->importReport($this->cycle(array_slice(self::FIRST_CYCLE, 0, 3)));
+        $this->assertSame(0, ToolUsageLog::query()->where('needs_check', true)->count());
 
-        $this->assertSame(22_400, $this->chuck->fresh()->life_used);
+        // Hitungan sistem berubah → angka admin tetap, ditandai.
+        $preview = $this->previewReport($this->cycle(self::FIRST_CYCLE));
+        $this->assertSame([1, 1], [$preview['summary']['locked_rows'], $preview['summary']['flagged']]);
+        $this->applyReport($preview)->assertSessionHasNoErrors();
+        $this->assertSame([9_000], $this->usage($this->chuck));
+        $this->assertSame([13_600], $this->usage($this->cutDie));
+
+        $this->get('/tool-usages?state=check')->assertInertia(fn ($page) => $page
+            ->has('logs.data', 1)
+            ->where('logs.data.0.needs_check', true)
+            ->where('logs.data.0.source_qty', 13_600));
+
+        $flagged = ToolUsageLog::query()->where('needs_check', true)->firstOrFail();
+        $this->post("/tool-usages/{$flagged->id}/checked")->assertSessionHasNoErrors();
+        $this->applyReport($this->previewReport($this->cycle(self::FIRST_CYCLE)))->assertSessionHasNoErrors();
+        $this->assertFalse($flagged->fresh()->needs_check, 'Sudah dicek & hitungan sama → tidak ditandai lagi');
+    }
+
+    #[Test]
+    public function a_row_cancelled_by_admin_is_not_revived_by_a_recalculation(): void
+    {
+        $this->importReport($this->cycle(self::FIRST_CYCLE));
+        $log = ToolUsageLog::query()->active()->where('type', 'USAGE')->where('tool_id', $this->chuck->id)->firstOrFail();
+        $this->post("/tool-usages/{$log->id}/cancel", ['pic_name' => 'Admin'])->assertSessionHasNoErrors();
+
+        $this->replaceNew($this->chuck, ['replaced_at' => '2026-11-04T11:00'])->assertSessionHasNoErrors();
+        $this->assertSame([], $this->usage($this->chuck));
+    }
+
+    #[Test]
+    public function master_changes_leave_the_history_alone(): void
+    {
+        $this->importReport($this->cycle(self::FIRST_CYCLE));
+        $this->chuck->update(['machine_name' => 'BF-03 CBP-105']);
+
+        $this->importReport([
+            ...$this->cycle([...self::FIRST_CYCLE, ['15:00', 14_000]]),
+            $this->hour('20/Nov/2026 08:00', 500, machine: 'BF-03 (CBP-105)'),
+        ]);
+
+        $this->assertSame([13_600, 500], $this->usage($this->chuck), 'Riwayat BF-01 tetap, BF-03 sejak upload baru');
+        $this->assertSame([14_000], $this->usage($this->cutDie));
+    }
+
+    #[Test]
+    public function cancelling_a_batch_restores_what_the_other_batches_say(): void
+    {
+        $this->importReport($this->cycle(array_slice(self::FIRST_CYCLE, 0, 3)));
+        $this->importReport($this->cycle(self::FIRST_CYCLE));
+        [$first, $second] = UsageImportBatch::query()->orderBy('id')->pluck('batch_no')->all();
+
+        $this->post("/tool-usages/batches/{$second}/cancel", ['pic_name' => 'Admin'])->assertSessionHasNoErrors();
+        $this->assertSame([9_500], $this->usage($this->chuck));
+
+        $this->post("/tool-usages/batches/{$first}/cancel", ['pic_name' => 'Admin'])->assertSessionHasNoErrors();
+        $this->assertSame([], $this->usage($this->chuck));
+        $this->assertSame(0, $this->chuck->fresh()->life_used);
+        $this->assertSame(0, MachineReading::query()->count());
+    }
+
+    #[Test]
+    public function hourly_values_are_deleted_after_three_months_but_usage_stays(): void
+    {
+        $this->importReport($this->cycle(self::FIRST_CYCLE));
+
+        $this->travelTo('2027-02-10 10:00:00');
+        $this->importReport([$this->hour('09/Feb/2027 08:00', 14_000)], '2027-02-09');
+
+        $this->assertSame([[13_600, true], [14_000, false]], MachineReading::query()->orderBy('read_at')->get()
+            ->map(fn (MachineReading $reading): array => [$reading->qty, $reading->is_anchor])->all(), 'Angka terakhir disisakan sebagai patokan');
+        $this->assertSame([13_600, 400], $this->usage($this->chuck));
+
+        // Setelah penghapusan, upload ulang tidak mengubah apa pun.
+        $this->importReport([$this->hour('09/Feb/2027 08:00', 14_000)], '2027-02-09');
+        $this->assertSame([13_600, 400], $this->usage($this->chuck));
+    }
+
+    #[Test]
+    public function a_bad_row_for_a_master_machine_blocks_the_whole_file(): void
+    {
+        $this->post('/sync/usage-preview', ['start_date' => '2026-11-01', 'usage_file' => $this->reportFile([
+            $this->hour('04/Nov/2026 08:00', 3_100),
+            $this->hour('31/Feb/2026 09:00', 'dua ribu'),
+            $this->hour('25/Nov/2026 09:00', 100),
+        ])])->assertSessionHas('error');
+
+        $preview = session('usage_preview');
+        $this->assertNull($preview['token']);
+        $this->assertSame([3, 4], array_column($preview['errors'], 'row'));
+        $this->assertCount(2, $preview['errors'][0]['reasons']);
+        $this->assertStringContainsString('akan datang', $preview['errors'][1]['reasons'][0]);
+        $this->assertSame(0, MachineReading::query()->count());
+    }
+
+    #[Test]
+    public function a_new_replacement_after_the_preview_requires_a_new_review(): void
+    {
+        $preview = $this->previewReport($this->cycle(self::FIRST_CYCLE));
+        $this->replaceNew($this->chuck)->assertSessionHasNoErrors();
+
+        $this->applyReport($preview)->assertSessionHasErrors('usage_import');
+        $this->assertSame(0, MachineReading::query()->count(), 'Tidak ada yang tersimpan setengah');
+    }
+
+    #[Test]
+    public function other_inputs_since_the_start_date_are_reported_but_not_replaced(): void
+    {
+        app(ToolLifeService::class)->recordUsage($this->chuck->id, '2026-11-10', 500, 'Budi');
+
+        $preview = $this->previewReport([$this->hour('04/Nov/2026 08:00', 1_000)]);
+        $this->assertSame(['rows' => 1, 'tools' => 1, 'total_qty' => 500], $preview['other_inputs']);
+
+        $this->applyReport($preview)->assertSessionHasNoErrors();
+        $this->assertSame(1_500, $this->chuck->fresh()->life_used);
+    }
+
+    #[Test]
+    public function excel_date_and_time_cells_and_title_rows_are_understood(): void
+    {
+        $row = $this->hour('04/Nov/2026 08:00', '3.100');
+        [$row[1], $row[2]] = [46330, 0.375]; // 04/11/2026 dan 09:00 sebagai angka Excel
+        $preview = $this->previewReport([$row, $this->hour('4/Des/2025 08:00', 5)], above: [['Production Report'], []]);
+
+        $this->assertSame(['04/11/2026', '09:00', 3_100], [$preview['rows'][0]['date_display'], $preview['rows'][0]['time_display'], $preview['rows'][0]['qty']]);
+    }
+
+    #[Test]
+    public function wrong_file_or_bad_start_date_is_rejected_with_a_clear_message(): void
+    {
+        $spreadsheet = new Spreadsheet;
+        $spreadsheet->getActiveSheet()->fromArray([['Machine Name', 'Input Date'], ['X', '01/11/2026']]);
+        $path = tempnam(sys_get_temp_dir(), 'bad').'.xlsx';
+        (new Xlsx($spreadsheet))->save($path);
+        $this->reportFiles[] = $path;
+
+        $this->post('/sync/usage-preview', ['start_date' => '2026-11-01', 'usage_file' => new UploadedFile($path, 'salah.xlsx', null, null, true)])
+            ->assertSessionHasErrors(['usage_file' => 'Format tidak sesuai. Upload export "Production Report" apa adanya (kolom wajib: Machine, Date, Time, Q\'ty(Pcs), Operator, Part No.).']);
+
+        $rows = [$this->hour('04/Nov/2026 08:00', 100)];
+        $this->post('/sync/usage-preview', ['usage_file' => $this->reportFile($rows)])->assertSessionHasErrors('start_date');
+        // Hari ini 24/11/2026 → besok tidak boleh.
+        $this->post('/sync/usage-preview', ['usage_file' => $this->reportFile($rows), 'start_date' => '2026-11-25'])->assertSessionHasErrors('start_date');
+        // Semua baris sebelum mulai tanggal → tidak ada yang bisa diimport.
+        $this->post('/sync/usage-preview', ['usage_file' => $this->reportFile($rows), 'start_date' => '2026-11-20'])->assertSessionHasErrors('usage_file');
     }
 
     #[Test]
@@ -302,208 +505,6 @@ class UsageImportTest extends TestCase
             ->where('logs.meta.last_page', 2)
             ->has('logs.data', 5)
             ->where('logs.data.0.qty', 5));
-    }
-
-    #[Test]
-    public function a_bad_row_for_a_master_machine_blocks_the_whole_file_but_unknown_machines_are_ignored(): void
-    {
-        $this->post('/sync/usage-preview', ['start_date' => '2026-11-01', 'usage_file' => $this->file([
-            ...$this->job('42684-1', '02/11/2026 00:00', '02/11/2026 01:00', 22400),
-            ...$this->job('42685-1', '03/11/2026 00:00', '31/02/2026 01:00', 'dua ribu'),
-            ...$this->job('42686-1', '04/11/2026 00:00', '04/11/2026 01:00', 500, operator: '', inputUser: ''),
-            ...$this->job('50001-1', '05/11/2026 08:00', '05/11/2026 10:00', 'rusak', machine: 'NT-3B (GR-02)'),
-        ])])->assertSessionHas('error');
-
-        $preview = session('usage_preview');
-        $this->assertNull($preview['token']);
-        $this->assertSame(2, $preview['summary']['error_rows']);
-        $this->assertSame(['input_date', 'qty'], array_column($preview['rows'][1]['problems'], 'field'));
-        $this->assertSame(['pic_name'], array_column($preview['rows'][2]['problems'], 'field'));
-        $this->assertSame(1, $preview['summary']['skipped_rows']);
-        $this->assertSame(0, ToolUsageLog::query()->where('type', 'USAGE')->count());
-    }
-
-    #[Test]
-    public function operator_falls_back_to_input_user_when_start_row_has_none(): void
-    {
-        $preview = $this->preview($this->job('42684-1', '02/11/2026 00:00', '02/11/2026 01:00', 100, operator: '', inputUser: 'yossi tera'));
-
-        $this->assertSame('yossi tera', $preview['rows'][0]['pic_name']);
-    }
-
-    #[Test]
-    public function rows_already_covered_by_a_replace_new_report_are_held_until_included(): void
-    {
-        // Laporan Ganti Baru chuck tgl 22/11 → pemakaian chuck s.d. 22/11 sudah tercakup counter.
-        $admin = auth()->user();
-        $this->travelTo('2026-11-22 08:00:00');
-        $this->actingAs($this->createPic())->post('/damage-reports', [
-            'tool_id' => $this->chuck->id,
-            'operator_name' => 'Operator',
-            'shift' => 1,
-            'qty_replaced' => 1,
-            'actual_shot_count' => 5_000,
-            'damage_reason' => 'CHIPPING',
-            'action' => 'REPLACE_NEW',
-        ])->assertSessionHasNoErrors();
-        $this->actingAs($admin);
-        $this->travelTo('2026-11-24 10:00:00');
-
-        $preview = $this->preview([
-            ...$this->job('1-1', '21/11/2026 00:00', '21/11/2026 05:00', 1200), // baris 3 → chuck ditahan
-            ...$this->job('2-1', '22/11/2026 00:00', '22/11/2026 05:00', 800),  // baris 5 → chuck ditahan (tanggal sama)
-            ...$this->job('3-1', '23/11/2026 00:00', '23/11/2026 05:00', 900),  // baris 7 → OK
-        ]);
-
-        $this->assertSame([(string) $this->chuck->id => '22/11/2026 08:00'], array_map('strval', $preview['rows'][0]['held_tools']));
-        $this->assertSame([], $preview['rows'][2]['held_tools']);
-        $this->assertSame(2, $preview['summary']['held_rows']);
-
-        $this->apply($preview, includeRows: [5])->assertSessionHasNoErrors();
-
-        $this->assertDatabaseMissing('tool_usage_logs', ['tool_id' => $this->chuck->id, 'qty' => 1200]);
-        $this->assertDatabaseHas('tool_usage_logs', ['tool_id' => $this->chuck->id, 'qty' => 800, 'source' => 'machine_result']);
-        $this->assertDatabaseHas('tool_usage_logs', ['tool_id' => $this->chuck->id, 'qty' => 900]);
-        // Tool lain di mesin yang sama tidak punya laporan → tidak ditahan.
-        $this->assertDatabaseHas('tool_usage_logs', ['tool_id' => $this->cutDie->id, 'qty' => 1200]);
-        // End 22/11 05:00 terjadi SEBELUM Ganti Baru 08:00 → milik tool lama, tidak menambah life tool baru.
-        $this->assertSame(900, $this->chuck->fresh()->life_used, 'Dibandingkan per jam, bukan per tanggal');
-    }
-
-    #[Test]
-    public function the_same_job_twice_in_one_file_is_held_as_duplicate(): void
-    {
-        $job = $this->job('42684-1', '02/11/2026 00:00', '02/11/2026 01:00', 22400);
-        $preview = $this->preview([...$job, $job[1]]);
-
-        $this->assertStringContainsString('Input Date (jam) sama dengan baris End 3', $preview['rows'][1]['duplicate']);
-        $this->apply($preview)->assertSessionHasNoErrors();
-        $this->assertSame(22_400, $this->chuck->fresh()->life_used);
-    }
-
-    #[Test]
-    public function other_inputs_since_the_start_date_are_reported_but_not_replaced(): void
-    {
-        app(ToolLifeService::class)->recordUsage($this->chuck->id, '2026-11-10', 500, 'Budi');
-
-        $preview = $this->preview($this->job('42684-1', '02/11/2026 00:00', '02/11/2026 01:00', 1000));
-        $this->assertSame(['rows' => 1, 'tools' => 1, 'total_qty' => 500], $preview['other_inputs']);
-
-        $this->apply($preview)->assertSessionHasNoErrors();
-        $this->assertSame(1_500, $this->chuck->fresh()->life_used);
-    }
-
-    #[Test]
-    public function header_row_is_found_below_title_rows(): void
-    {
-        $preview = $this->preview(
-            $this->job('42684-1', '02/11/2026 00:00', '02/11/2026 01:00', 100),
-            above: [['Machine Result Report'], ['Tanggal: November 2026'], []],
-        );
-
-        $this->assertSame(6, $preview['rows'][0]['row']);
-    }
-
-    #[Test]
-    public function wrong_file_or_bad_start_date_is_rejected_with_a_clear_message(): void
-    {
-        $spreadsheet = new Spreadsheet;
-        $spreadsheet->getActiveSheet()->fromArray([['Tools Name YES', 'Tanggal Pemakaian'], ['X', '01/11/2026']]);
-        $path = tempnam(sys_get_temp_dir(), 'bad').'.xlsx';
-        (new Xlsx($spreadsheet))->save($path);
-        $this->files[] = $path;
-
-        $this->post('/sync/usage-preview', ['start_date' => '2026-11-01', 'usage_file' => new UploadedFile($path, 'salah.xlsx', null, null, true)])
-            ->assertSessionHasErrors(['usage_file' => 'Format tidak sesuai. Upload export "Machine Result" apa adanya (kolom wajib: Machine Name, Input Date, Start/End, Operator, Part No., Result Q\'ty (Pcs)).']);
-
-        $rows = $this->job('42684-1', '02/11/2026 00:00', '02/11/2026 01:00', 100);
-        $this->post('/sync/usage-preview', ['usage_file' => $this->file($rows)])->assertSessionHasErrors('start_date');
-        // Hari ini 24/11/2026 → besok tidak boleh.
-        $this->post('/sync/usage-preview', ['usage_file' => $this->file($rows), 'start_date' => '2026-11-25'])->assertSessionHasErrors('start_date');
-
-        // Semua baris End sebelum mulai tanggal → tidak ada yang bisa diimport.
-        $this->post('/sync/usage-preview', ['usage_file' => $this->file($rows), 'start_date' => '2026-11-20'])
-            ->assertSessionHasErrors('usage_file');
-    }
-
-    #[Test]
-    public function applied_batch_can_still_be_cancelled_at_once(): void
-    {
-        $this->apply($this->preview($this->job('42684-1', '02/11/2026 00:00', '02/11/2026 01:00', 22400)));
-        $batch = ToolUsageLog::query()->whereNotNull('batch_no')->value('batch_no');
-
-        $this->post("/tool-usages/batches/{$batch}/cancel", ['pic_name' => 'Admin'])->assertSessionHasNoErrors();
-
-        $this->assertSame(0, $this->chuck->fresh()->life_used);
-        $this->assertSame(0, $this->cutDie->fresh()->life_used);
-    }
-
-    #[Test]
-    public function the_real_machine_result_export_layout_is_understood(): void
-    {
-        // Potongan baris asli (judul lengkap 30 kolom, nama operator berspasi di akhir).
-        $headings = ['Machine Group', 'Machine Name', 'Input Date', 'Status', 'Start/End', 'Input User', 'Operator', 'J/O No.', 'Lot No.', 'Plan Q\'ty', 'Material Code', 'Material Lot No.', 'Process', 'Customer', 'Customer Name', 'Part No.', 'Part Name', 'Part Size', 'Material', 'Category', 'Surface', 'Unit weight (g)', 'Shift', "Result Q'ty (Pcs)", "Result Q'ty (Kg)", 'Scrap (Kg)', 'NG (Pcs)', 'Hold (Pcs)', 'Remarks', 'Location'];
-        $start = ['BF', 'CBP-136 (BF-01)', '02/11/2026 18:00', 'Running', 'Start', 'IIS ', 'IIS ', '42693-1', '26B0006-01/01', 19188, 'W10A1200', 'MA26A0084-001', 'FR', 'AIA', 'PT. AISIN INDONESIA', self::PART, 'Collar', '19.9 x 14', 'SWCH10A', 'COLLAR', 'CR+3 YELLOW', 13.8, 'DAY', 0, 0, 0, 0, 0, '', ''];
-        $end = [...$start];
-        [$end[2], $end[4], $end[6], $end[23], $end[24], $end[29]] = ['03/11/2026 08:00', 'End', '', 21900, 302.22, 'free'];
-
-        $spreadsheet = new Spreadsheet;
-        $spreadsheet->getActiveSheet()->fromArray([$headings, $start, $end], null, 'A1', true);
-        $path = tempnam(sys_get_temp_dir(), 'mr').'.xlsx';
-        (new Xlsx($spreadsheet))->save($path);
-        $this->files[] = $path;
-
-        $this->post('/sync/usage-preview', ['start_date' => '2026-11-01', 'usage_file' => new UploadedFile($path, 'Machine_Result.xlsx', null, null, true)])
-            ->assertSessionHasNoErrors();
-        $row = session('usage_preview')['rows'][0];
-
-        $this->assertSame(['2026-11-03', 21_900, 'IIS', 2], [$row['usage_date'], $row['qty'], $row['pic_name'], $row['tools_count']]);
-        $this->assertSame('COLLAR', $row['category']);
-
-        // Nama batch mudah dibaca: nomor urut upload + kolom Category.
-        $this->post('/sync/usage-apply', ['token' => session('usage_preview')['token']])
-            ->assertSessionHasNoErrors()
-            ->assertSessionHas('usage_result', fn (array $result): bool => $result['batch_label'] === 'Batch 1 Collar');
-    }
-
-    #[Test]
-    public function batch_numbers_are_counted_per_category(): void
-    {
-        $upload = function (string $category, string $end, string $jo): void {
-            $rows = [
-                ['BF', 'CBP-136 (BF-01)', $end, 'Running', 'Start', 'op', 'Sari', $jo, "LOT-{$jo}", self::PART, $category, 'DAY', 0],
-                ['BF', 'CBP-136 (BF-01)', $end, 'Running', 'End', 'op', '', $jo, "LOT-{$jo}", self::PART, $category, 'DAY', 100],
-            ];
-            $headings = ['Machine Group', 'Machine Name', 'Input Date', 'Status', 'Start/End', 'Input User', 'Operator', 'J/O No.', 'Lot No.', 'Part No.', 'Category', 'Shift', "Result Q'ty (Pcs)"];
-            $spreadsheet = new Spreadsheet;
-            $spreadsheet->getActiveSheet()->fromArray([$headings, ...$rows], null, 'A1', true);
-            $path = tempnam(sys_get_temp_dir(), 'mr').'.xlsx';
-            (new Xlsx($spreadsheet))->save($path);
-            $this->files[] = $path;
-
-            $this->post('/sync/usage-preview', ['start_date' => '2026-11-01', 'usage_file' => new UploadedFile($path, 'mr.xlsx', null, null, true)])
-                ->assertSessionHasNoErrors();
-            $this->post('/sync/usage-apply', ['token' => session('usage_preview')['token']])->assertSessionHasNoErrors();
-            $this->travel(1)->minutes();
-        };
-
-        $upload('COLLAR', '02/11/2026 01:00', 'J1');
-        $upload('BOLT', '02/11/2026 02:00', 'J2');
-        $upload('Collar', '02/11/2026 03:00', 'J3');
-        $this->apply($this->preview($this->job('J4', '02/11/2026 04:00', '02/11/2026 05:00', 100)))->assertSessionHasNoErrors();
-
-        $labels = UsageImportBatch::query()->orderBy('id')->get()->map->label()->all();
-        $this->assertSame(['Batch 1 Collar', 'Batch 1 Bolt', 'Batch 2 Collar', 'Batch 1'], $labels, 'File tanpa Category dihitung sendiri');
-
-        $last = UsageImportBatch::query()->latest('id')->firstOrFail();
-        $this->get('/tool-usages')->assertInertia(fn ($page) => $page
-            ->where('batches.0.label', 'Batch 1')
-            ->where('batches.1.label', 'Batch 2 Collar')
-            ->where('logs.data.0.batch_label', 'Batch 1'));
-
-        $this->get('/tool-usages?batch='.$last->batch_no)->assertInertia(fn ($page) => $page
-            ->where('totals.qty', 200)
-            ->where('filters.batch', $last->batch_no));
     }
 
     #[Test]

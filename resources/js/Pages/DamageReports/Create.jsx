@@ -56,6 +56,7 @@ export default function Create({ tools, selectedToolId, scope, reasons = [], act
         action: 'REPLACE_NEW',
         notes: '',
         station_ids: [],
+        replaced_at: '',
     });
 
     const isReplace = data.action === 'REPLACE_NEW';
@@ -139,6 +140,7 @@ export default function Create({ tools, selectedToolId, scope, reasons = [], act
             count_pending: countPending,
             actual_shot_count: countPending ? null : payload.actual_shot_count,
             station_ids: isReplace && multiStation ? payload.station_ids : [],
+            replaced_at: isReplace ? payload.replaced_at : '',
         }));
         post('/damage-reports', { preserveScroll: true });
     };
@@ -373,6 +375,21 @@ export default function Create({ tools, selectedToolId, scope, reasons = [], act
                                 </span>
                             </label>
                         )}
+                        {isReplace && (
+                            <Field
+                                label="Waktu penggantian (opsional)"
+                                error={errors.replaced_at}
+                                hint="Isi hanya bila laporan terlambat. Kosong = sekarang"
+                            >
+                                <Input
+                                    type="datetime-local"
+                                    value={data.replaced_at}
+                                    onChange={(event) => setData('replaced_at', event.target.value)}
+                                    invalid={Boolean(errors.replaced_at)}
+                                    className="h-12 text-base"
+                                />
+                            </Field>
+                        )}
                         {errors.count_pending && (
                             <p className="text-xs font-semibold text-red-600">{errors.count_pending}</p>
                         )}
@@ -389,7 +406,7 @@ export default function Create({ tools, selectedToolId, scope, reasons = [], act
                                             ? `station ${pickedStations.map((station) => station.code).join(', ') || 'yang dipilih'}`
                                             : 'tool ini'}{' '}
                                         belum dilacak. Setelah laporan Ganti Baru ini disimpan, life-nya mulai dihitung dari{' '}
-                                        <b>0</b> sejak saat ini.
+                                        <b>0</b> sejak {data.replaced_at ? 'waktu penggantian' : 'saat ini'}.
                                     </>
                                 ) : (
                                     <>

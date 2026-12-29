@@ -19,7 +19,7 @@ class ApplyUsageImportRequest extends FormRequest
         return [
             'token' => ['required', 'uuid'],
             'include_rows' => ['nullable', 'array'],
-            'include_rows.*' => ['integer', 'min:2'],
+            'include_rows.*' => ['integer', 'min:1'],
         ];
     }
 

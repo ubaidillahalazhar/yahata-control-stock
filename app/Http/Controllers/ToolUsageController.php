@@ -8,6 +8,7 @@ use App\Http\Requests\CorrectToolUsageRequest;
 use App\Http\Requests\StoreToolUsageRequest;
 use App\Http\Resources\ToolingResource;
 use App\Http\Resources\ToolUsageLogResource;
+use App\Models\MachineReading;
 use App\Models\ToolsInventory;
 use App\Models\ToolUsageLog;
 use App\Models\UsageImportBatch;
@@ -39,7 +40,7 @@ class ToolUsageController extends Controller
             'sort' => ['nullable', Rule::in(['asc', 'desc'])],
             // Ganti Tool (RESET) tidak tampil di sini → lihat Riwayat Kerusakan / detail tool.
             'type' => ['nullable', Rule::in([UsageType::Usage->value, UsageType::Adjust->value])],
-            'state' => ['nullable', Rule::in(['active', 'cancelled'])],
+            'state' => ['nullable', Rule::in(['active', 'cancelled', 'check'])],
         ], [
             'to.after_or_equal' => 'Day end tidak boleh sebelum Day start.',
         ]), fn ($value): bool => $value !== null && $value !== '');
@@ -108,7 +109,6 @@ class ToolUsageController extends Controller
      */
     public function reset(StoreToolUsageRequest $request, ToolsInventory $tool): RedirectResponse
     {
-        $toolWasTracked = $tool->isLifeTracked();
         $date = $request->validated('usage_date');
         $stationIds = array_map('intval', $request->validated('station_ids') ?? []);
         $stations = $tool->stations()->when($stationIds !== [], fn ($query) => $query->whereIn('id', $stationIds))->get();
@@ -119,7 +119,7 @@ class ToolUsageController extends Controller
             usageDate: $date,
             picName: $request->validated('pic_name'),
             notes: $request->validated('notes') ?? ($wasTracked ? null : 'Aktivasi life manual'),
-            // Hari ini → jam sekarang (baris Machine Result sebelum jam ini milik tool lama).
+            // Hari ini → jam sekarang (angka mesin sebelum jam ini milik tool lama).
             usageAt: $date === now()->toDateString() ? now()->format('Y-m-d H:i:s') : null,
             stationIds: $stationIds === [] ? null : $stationIds,
         );
@@ -130,10 +130,11 @@ class ToolUsageController extends Controller
             $stationLabel.($wasTracked ? 'Siklus baru dimulai, life terpakai kembali ke 0' : 'Life mulai dilacak dari 0'),
         );
 
-        // Tanggal mundur: Machine Result yang sudah diupload untuk tanggal itu belum tercatat ke tool ini.
-        if (! $toolWasTracked && $date < now()->toDateString()) {
+        // Tanggal mundur: angka mesin yang masih tersimpan otomatis masuk; yang lebih lama perlu upload ulang.
+        if ($date < now()->subMonths(MachineReading::KEEP_MONTHS)->toDateString()) {
             $message .= sprintf(
-                ' PERHATIAN: aktivasi bertanggal mundur (%s) — pemakaian Machine Result yang sudah diupload sejak tanggal itu belum tercatat untuk tool ini. Upload ulang file Machine Result dengan mulai tanggal %1$s (tidak akan dobel).',
+                ' PERHATIAN: angka mesin hanya disimpan %d bulan. Upload ulang Production Report sejak %s supaya pemakaian lamanya ikut tercatat (tidak akan dobel).',
+                MachineReading::KEEP_MONTHS,
                 Carbon::parse($date)->format('d/m/Y'),
             );
         }
@@ -178,6 +179,16 @@ class ToolUsageController extends Controller
             number_format((int) $usage->qty, 0, ',', '.'),
             number_format($log->qty, 0, ',', '.'),
         )));
+    }
+
+    /**
+     * Admin: angka hasil koreksi sudah dicek dan tetap dipakai, walaupun hitungan sistem berubah.
+     */
+    public function markChecked(ToolUsageLog $usage): RedirectResponse
+    {
+        $usage->forceFill(['needs_check' => false])->save();
+
+        return back()->with('success', 'Input ditandai sudah dicek. Angka koreksi tetap dipakai.');
     }
 
     /**

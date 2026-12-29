@@ -7,6 +7,7 @@ use App\Enums\DamageReason;
 use App\Http\Requests\Concerns\IndonesianMessages;
 use App\Models\ToolStation;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Support\Carbon;
 use Illuminate\Validation\Rule;
 
 class StoreDamageReportRequest extends FormRequest
@@ -61,6 +62,18 @@ class StoreDamageReportRequest extends FormRequest
                 Rule::requiredIf(fn (): bool => $this->toolIsTracked()),
                 'nullable', 'integer', 'min:0', 'max:'.self::MAX_SHOT_COUNT,
             ],
+            // Laporan terlambat: waktu tool benar-benar diganti (kosong = sekarang).
+            'replaced_at' => [
+                Rule::excludeIf(fn (): bool => $this->input('action') !== DamageAction::ReplaceNew->value),
+                'nullable', 'date_format:Y-m-d\TH:i', 'before_or_equal:now',
+                function (string $attribute, mixed $value, \Closure $fail): void {
+                    $lastReset = $this->lastReplacementAt();
+
+                    if ($lastReset !== null && Carbon::parse($value)->lessThanOrEqualTo($lastReset)) {
+                        $fail('Waktu penggantian harus setelah penggantian terakhir tool ini ('.$lastReset->format('d/m/Y H:i').').');
+                    }
+                },
+            ],
             'damage_reason' => ['required', Rule::enum(DamageReason::class)],
             'action' => ['required', Rule::enum(DamageAction::class)],
             'notes' => [
@@ -84,6 +97,18 @@ class StoreDamageReportRequest extends FormRequest
             ->exists();
     }
 
+    /** Awal siklus terbaru di antara station yang diganti. */
+    private function lastReplacementAt(): ?Carbon
+    {
+        $stationIds = array_filter(array_map('intval', (array) $this->input('station_ids', [])));
+        $last = ToolStation::query()
+            ->where('tool_id', $this->integer('tool_id'))
+            ->when($stationIds !== [], fn ($query) => $query->whereIn('id', $stationIds))
+            ->max('life_started_at');
+
+        return $last === null ? null : Carbon::parse($last);
+    }
+
     private function stationCount(): int
     {
         return ToolStation::query()->where('tool_id', $this->integer('tool_id'))->count();
@@ -93,6 +118,7 @@ class StoreDamageReportRequest extends FormRequest
     {
         return [
             ...$this->indonesianMessages(),
+            'replaced_at.before_or_equal' => 'Waktu penggantian tidak boleh melewati jam sekarang.',
             'count_pending.prohibited' => '"Count belum dibawa" hanya bisa dipilih untuk tindakan Ganti Baru.',
             'station_ids.required' => 'Pilih station mana yang diganti.',
             'station_ids.*.exists' => 'Station tidak ditemukan pada tool ini.',
@@ -110,6 +136,7 @@ class StoreDamageReportRequest extends FormRequest
             'qty_replaced' => 'Qty diganti',
             'actual_shot_count' => 'Aktual shot count',
             'count_pending' => 'Count belum dibawa',
+            'replaced_at' => 'Waktu penggantian',
             'damage_reason' => 'Alasan kerusakan',
             'action' => 'Tindakan',
             'notes' => 'Catatan',

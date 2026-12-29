@@ -10,7 +10,7 @@ use Maatwebsite\Excel\Exceptions\NoTypeDetectedException;
 use PhpOffice\PhpSpreadsheet\Exception as SpreadsheetException;
 
 /**
- * Import Pemakaian Life Time (Day) dari export Machine Result: upload (+ mulai tanggal) → review → terapkan.
+ * Import Pemakaian Life Time (Day) dari export Production Report: upload (+ mulai tanggal) → review → terapkan.
  */
 class UsageImportController extends Controller
 {
@@ -31,9 +31,9 @@ class UsageImportController extends Controller
 
         $summary = $preview['summary'];
         $message = $summary['error_rows'] > 0
-            ? sprintf('%d dari %d baris End bermasalah. Tidak ada yang dimasukkan — perbaiki file lalu upload ulang.', $summary['error_rows'], $summary['end_rows'])
-            : sprintf('Preview sejak %s siap: %d baris End (%d baru, %d berubah, %d sama), %d tool. Periksa lalu klik "Terapkan".',
-                $preview['start_label'], $summary['valid_rows'], $summary['new_rows'], $summary['changed_rows'], $summary['same_rows'], $summary['tools']);
+            ? sprintf('%d baris bermasalah. Tidak ada yang dimasukkan — perbaiki file lalu upload ulang.', $summary['error_rows'])
+            : sprintf('Preview sejak %s siap: %d baris cycle (%d baru, %d berubah, %d sama), %d tool. Periksa lalu klik "Terapkan".',
+                $preview['start_label'], $summary['rows'], $summary['new_rows'], $summary['changed_rows'], $summary['same_rows'], $summary['tools']);
 
         return back()
             ->with($summary['error_rows'] > 0 ? 'error' : 'success', $message)
@@ -51,17 +51,27 @@ class UsageImportController extends Controller
             appliedBy: (string) $request->user()?->name,
         );
 
+        $number = fn (int $value): string => number_format($value, 0, ',', '.');
+        $message = match (true) {
+            ! $result['changed'] => 'Tidak ada perubahan: isi file sama persis dengan import sebelumnya.',
+            $result['inserted'] === 0 && $result['updated'] === 0 => sprintf(
+                '%s disimpan: %s angka mesin. Belum ada pemakaian tool yang berubah; pemakaian masuk otomatis saat life tool diaktifkan.',
+                $result['batch_label'],
+                $number($result['readings']),
+            ),
+            default => sprintf(
+                '%s diterapkan: %s baris pemakaian, %d tool, total %s pcs%s%s.',
+                $result['batch_label'],
+                $number($result['inserted']),
+                $result['tools'],
+                $number($result['total_qty']),
+                $result['updated'] > 0 ? sprintf(' · %d baris lama diupdate', $result['updated']) : '',
+                $result['flagged'] > 0 ? sprintf(' · %d koreksi admin perlu dicek', $result['flagged']) : '',
+            ),
+        };
+
         return back()
-            ->with('success', $result['inserted'] === 0
-                ? 'Tidak ada perubahan: semua baris sama persis dengan import sebelumnya.'
-                : sprintf(
-                    '%s (Machine Result) diterapkan: %d baris pemakaian, %d tool, total %s pcs%s.',
-                    $result['batch_label'],
-                    $result['inserted'],
-                    $result['tools'],
-                    number_format($result['total_qty'], 0, ',', '.'),
-                    $result['updated'] > 0 ? sprintf(' · %d baris lama diupdate', $result['updated']) : '',
-                ))
+            ->with('success', $message)
             ->with('usage_result', $result);
     }
 }

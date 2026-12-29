@@ -173,7 +173,7 @@ class ImportIssuesTest extends TestCase
         $this->assertSame('UPDATE_HELD', $issue->status->value);
         $this->assertSame($tool->id, $issue->tool_id);
 
-        $this->get('/')->assertInertia(fn ($page) => $page
+        $this->get('/control-stock')->assertInertia(fn ($page) => $page
             ->where('importIssues.total', 1)
             ->where('importIssues.update', 1)
             ->where('heldToolIds', [$tool->id]));

@@ -22,7 +22,7 @@ final class DamageReportService
      *   (snapshot + koreksi count + reset life). Count boleh "belum dibawa" (diisi belakangan).
      * - REGRIND_REPAIR: stok & life tidak berubah (aturan regrind masih ditunda).
      *
-     * @param  array{tool_id: int, station_ids?: ?list<int>, user_id?: ?int, operator_name: string, shift: int, qty_replaced: int, actual_shot_count?: ?int, count_pending?: bool, damage_reason: string, action: string, notes?: ?string}  $data
+     * @param  array{tool_id: int, station_ids?: ?list<int>, user_id?: ?int, operator_name: string, shift: int, qty_replaced: int, actual_shot_count?: ?int, count_pending?: bool, damage_reason: string, action: string, notes?: ?string, replaced_at?: ?string}  $data
      *
      * @throws InsufficientStockException
      */
@@ -54,6 +54,7 @@ final class DamageReportService
                 'stock_after' => $stockBefore,
                 'notes' => filled($data['notes'] ?? null) ? trim($data['notes']) : null,
                 'reported_at' => now(),
+                'replaced_at' => $action === DamageAction::ReplaceNew && filled($data['replaced_at'] ?? null) ? $data['replaced_at'] : null,
             ]);
 
             // Nomor dokumen berbasis ID → unik tanpa race condition.

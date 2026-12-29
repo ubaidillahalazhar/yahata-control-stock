@@ -24,9 +24,12 @@ class ToolUsageLogResource extends JsonResource
             'station_code' => $this->station_id !== null && $this->relationLoaded('station') ? $this->station?->code : null,
             'usage_date' => $this->usage_date?->toDateString(),
             'usage_date_display' => $this->usage_date?->format('d/m/Y'),
-            // Jam baris End Machine Result (null untuk input aplikasi).
+            // Jam angka terakhir dari file import (null untuk input aplikasi).
             'usage_time_display' => $this->usage_at?->format('H:i'),
             'qty' => $this->qty,
+            // Dikoreksi admin, lalu hitungan sistem berubah → angka admin tetap dipakai, perlu dicek.
+            'needs_check' => (bool) $this->needs_check && ! $this->isCancelled(),
+            'source_qty' => $this->source_qty,
             'life_used_before' => $this->life_used_before,
             'life_used_after' => $this->life_used_after,
             'pic_name' => $this->pic_name,

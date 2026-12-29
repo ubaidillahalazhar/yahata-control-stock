@@ -44,6 +44,7 @@ class DamageReportResource extends JsonResource
             'reported_at_display' => $this->reported_at?->format('d/m/Y H:i'),
             'reported_date' => $this->reported_at?->translatedFormat('l, d F Y'),
             'reported_time' => $this->reported_at?->format('H:i'),
+            'replaced_at_display' => $this->replaced_at?->format('d/m/Y H:i'),
             'tool' => $this->whenLoaded('tool', fn (): ?array => $this->tool ? [
                 'id' => $this->tool->id,
                 'tools_name_yes' => $this->tool->tools_name_yes,
