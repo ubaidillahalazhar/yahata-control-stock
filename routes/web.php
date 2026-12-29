@@ -92,6 +92,11 @@ Route::middleware(['auth', 'account.usable'])->group(function () {
             ->where('batch', 'PLT-[0-9A-Za-z\-]+')
             ->name('tool-usages.cancel-batch');
 
+        // Koreksi admin yang ditandai "perlu dicek" setelah hitung ulang Production Report
+        Route::post('/tool-usages/{usage}/checked', [ToolUsageController::class, 'markChecked'])
+            ->whereNumber('usage')
+            ->name('tool-usages.checked');
+
         // Reset Life Time alat tetap dikunci khusus Admin
         Route::post('/tools/{tool}/life-reset', [ToolUsageController::class, 'reset'])
             ->whereNumber('tool')

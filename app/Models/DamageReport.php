@@ -64,6 +64,7 @@ class DamageReport extends Model
         'stock_after',
         'notes',
         'reported_at',
+        'replaced_at',
     ];
 
     protected function casts(): array
@@ -86,12 +87,19 @@ class DamageReport extends Model
             'stock_before' => 'integer',
             'stock_after' => 'integer',
             'reported_at' => 'datetime',
+            'replaced_at' => 'datetime',
         ];
     }
 
     public function tool(): BelongsTo
     {
         return $this->belongsTo(ToolsInventory::class, 'tool_id');
+    }
+
+    /** Waktu tool benar-benar diganti (laporan terlambat); biasanya sama dengan waktu laporan. */
+    public function replacementTime(): Carbon
+    {
+        return $this->replaced_at ?? $this->reported_at;
     }
 
     /** Akun pelapor (null untuk laporan lama sebelum ada login). */

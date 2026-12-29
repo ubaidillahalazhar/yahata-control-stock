@@ -306,7 +306,7 @@ export default function Index({ stats }) {
                     <CardHeader
                         icon={Gauge}
                         title="2. Import Pemakaian Life Time (Day)"
-                        subtitle="Export Machine Result → pilih mulai tanggal → upload → review → terapkan"
+                        subtitle="Export Production Report → pilih mulai tanggal → upload → review → terapkan"
                     />
                     <div className="space-y-5 p-5">
                         <form
@@ -316,12 +316,13 @@ export default function Index({ stats }) {
                             <StepNumber>A</StepNumber>
                             <div className="flex-1 space-y-3">
                                 <div>
-                                    <p className="text-sm font-bold">Upload Machine Result & Review</p>
+                                    <p className="text-sm font-bold">Upload Production Report & Review</p>
                                     <p className="text-xs text-slate-500">
-                                        Upload export <b>Machine Result</b> apa adanya (.xls/.xlsx). Hanya baris{' '}
-                                        <b>End</b> mulai tanggal terpilih yang dihitung: tiap baris End menambah life{' '}
-                                        <b>semua tool</b> dengan Machine Name + Part No. yang sama. Belum mengubah data
-                                        sampai Anda klik Terapkan. Ganti Tool tetap diinput lewat aplikasi.
+                                        Upload export <b>Production Report</b> apa adanya (.xls/.xlsx). Q&apos;ty (Pcs) dihitung per{' '}
+                                        <b>cycle</b>: setiap angkanya turun, cycle baru dimulai, dan yang dihitung angka
+                                        akhirnya. GR-01, GR-02, SL-01, SL-02 dihitung per jam. Hasilnya menambah life{' '}
+                                        <b>semua tool</b> dengan mesin + Part No. yang sama. Belum mengubah data sampai Anda
+                                        klik Terapkan.
                                     </p>
                                 </div>
                                 <div className="grid gap-3 sm:grid-cols-[180px_1fr]">
@@ -333,7 +334,7 @@ export default function Index({ stats }) {
                                             onChange={(event) => usageForm.setData('start_date', event.target.value)}
                                         />
                                     </Field>
-                                    <Field label="File Machine Result" error={usageForm.errors.usage_file}>
+                                    <Field label="File Production Report" error={usageForm.errors.usage_file}>
                                         <input
                                             ref={usageInput}
                                             type="file"
@@ -346,9 +347,8 @@ export default function Index({ stats }) {
                                     </Field>
                                 </div>
                                 <p className="text-xs text-slate-600">
-                                    Baris End yang <b>mesin + part + tanggal &amp; jam</b>-nya sudah pernah diimport
-                                    tidak ditambah lagi: bila jumlahnya berubah, data lama <b>diupdate</b>; bila sama,
-                                    dilewati. Baris End dengan jam berbeda tetap dihitung terpisah.
+                                    Aman diupload ulang: data yang sama dilewati, yang berubah <b>diupdate</b>. Angka yang
+                                    sudah dikoreksi admin tidak ditimpa. Cycle yang lewat tengah malam dibagi per hari.
                                 </p>
                                 <Button
                                     type="submit"
@@ -365,7 +365,7 @@ export default function Index({ stats }) {
                             <div className="rounded-md border border-emerald-300 bg-emerald-50 p-4">
                                 <p className="flex items-center gap-2 text-sm font-bold text-emerald-800">
                                     <CircleCheck className="size-4" />
-                                    {usageResult.inserted > 0 ? (
+                                    {usageResult.changed ? (
                                         <>
                                             {usageResult.batch_label ?? usageResult.batch_no} diterapkan
                                         </>

@@ -11,7 +11,10 @@ enum UsageSource: string
     /** Import template lama (Tools Name YES per baris) — hanya data lama. */
     case Excel = 'excel';
 
-    /** Import export "Machine Result" per periode (bulan). */
+    /** Import export "Production Report" (Q'ty per jam, dihitung per cycle). */
+    case ProductionReport = 'production_report';
+
+    /** Import export "Machine Result" — hanya data lama. */
     case MachineResult = 'machine_result';
 
     /** Dibuat otomatis oleh laporan kerusakan (koreksi count + reset life). */
@@ -22,6 +25,7 @@ enum UsageSource: string
         return match ($this) {
             self::Manual => 'Input aplikasi',
             self::Excel => 'Import Excel',
+            self::ProductionReport => 'Import Production Report',
             self::MachineResult => 'Import Machine Result',
             self::Damage => 'Laporan kerusakan',
         };

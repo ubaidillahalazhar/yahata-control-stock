@@ -128,8 +128,10 @@ class ToolLifeTest extends TestCase
         $tool = $this->activateLife(ToolsInventory::factory()->create(['life_time' => 1_000_000]));
         $this->useLife($tool, 820_000, now()->toDateString());
 
-        $this->get('/')->assertOk()->assertInertia(fn ($page) => $page
-            ->component('Dashboard')
+        $this->get('/')->assertOk()->assertInertia(fn ($page) => $page->component('Dashboard'));
+
+        $this->get('/control-stock')->assertOk()->assertInertia(fn ($page) => $page
+            ->component('ControlStock/Index')
             ->where('tools.0.life_status', 'ORDER')
             ->where('tools.0.life_level', 'red')
             ->where('tools.0.life_remaining', 180_000));

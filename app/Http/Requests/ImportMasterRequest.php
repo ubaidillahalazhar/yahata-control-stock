@@ -18,7 +18,7 @@ class ImportMasterRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'master_file' => ['required', 'file', 'extensions:xlsx,xls', 'max:10240'],
+            'master_file' => ['required', 'file', 'extensions:xlsx,xls', 'max:20480'],
             'sync_stock' => ['nullable', 'boolean'],
             'pic_name' => [Rule::requiredIf(fn (): bool => $this->boolean('sync_stock')), 'nullable', 'string', 'max:100'],
         ];

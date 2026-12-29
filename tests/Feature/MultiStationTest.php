@@ -113,7 +113,7 @@ class MultiStationTest extends TestCase
         $this->assertSame(85_000, $tool->life_used, 'Status tool = station terburuk');
         $this->assertSame('ORDER', $tool->lifeSummary()['life_status']);
 
-        $this->get('/')->assertInertia(fn ($page) => $page
+        $this->get('/control-stock')->assertInertia(fn ($page) => $page
             ->where('tools.0.life_station', '4#')
             ->has('tools.0.stations', 3)
             ->where('tools.0.stations.1.life_used', 25_000));
@@ -148,7 +148,7 @@ class MultiStationTest extends TestCase
     }
 
     #[Test]
-    public function machine_result_rows_count_per_station_activation_time(): void
+    public function production_rows_count_per_station_activation_time(): void
     {
         $this->travelTo('2026-11-30 08:00:00');
         $this->replaceNew(['4#'])->assertSessionHasNoErrors();
@@ -156,10 +156,10 @@ class MultiStationTest extends TestCase
         $this->replaceNew(['5#'])->assertSessionHasNoErrors();
 
         $life = app(ToolLifeService::class);
-        $life->importMachineResult([
-            ['tool_id' => $this->tool->id, 'usage_date' => '2026-11-30', 'usage_at' => '2026-11-30 10:00:00', 'qty' => 1_000, 'pic_name' => 'Sari', 'notes' => null],
-            ['tool_id' => $this->tool->id, 'usage_date' => '2026-11-30', 'usage_at' => '2026-11-30 14:00:00', 'qty' => 500, 'pic_name' => 'Sari', 'notes' => null],
-        ], 'PLT-TEST', 'Admin');
+        $life->replaceProductionUsage([
+            ['tool_id' => $this->tool->id, 'usage_date' => '2026-11-30', 'usage_at' => '2026-11-30 10:00:00', 'qty' => 1_000, 'pic_name' => 'Sari', 'notes' => null, 'batch_no' => 'PLT-TEST'],
+            ['tool_id' => $this->tool->id, 'usage_date' => '2026-11-30', 'usage_at' => '2026-11-30 14:00:00', 'qty' => 500, 'pic_name' => 'Sari', 'notes' => null, 'batch_no' => 'PLT-TEST'],
+        ], [], 'Admin', 'Test');
 
         $stations = $this->stations();
         $this->assertSame(1_500, $stations['4#']->life_used);

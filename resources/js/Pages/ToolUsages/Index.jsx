@@ -124,6 +124,7 @@ export default function Index({ tools, logs, filters, totals, batches = [], chan
                                 <option value="">Semua</option>
                                 <option value="active">Aktif</option>
                                 <option value="cancelled">Dibatalkan</option>
+                                <option value="check">Perlu dicek</option>
                             </Select>
                         </Field>
                     </div>

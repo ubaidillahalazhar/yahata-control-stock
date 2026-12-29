@@ -247,8 +247,8 @@ export default function Show({
                                 (Ganti Baru){isAdmin ? ', atau lewat tombol Aktifkan untuk tool yang benar-benar baru' : ''}.
                             </p>
                             <p className="text-xs text-slate-500">
-                                Data Machine Result tetap tersimpan sebagai riwayat & Actual bulanan, tetapi tidak
-                                menambah life.
+                                Angka mesin dari Production Report disimpan 3 bulan. Pemakaian sejak waktu aktivasi masuk
+                                otomatis.
                             </p>
                         </div>
                     ) : (

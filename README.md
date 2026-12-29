@@ -4,7 +4,7 @@
 
 Digitalisasi sheet `control stock` pada `yahata tools (1).xlsx` menjadi aplikasi web:
 dashboard stok, transaksi IN/OUT, form kerusakan via QR Code, pelacakan **Life Time** tooling
-(per station, aktif setelah penggantian), import **Machine Result** dari sistem produksi,
+(per station, aktif setelah penggantian), import **Production Report** dari sistem produksi,
 sinkronisasi master Excel, Stock Opname bulanan, akun Admin/PIC dengan persetujuan, notifikasi
 admin, dan audit log seluruh mutasi stok. Tampilan responsif (PC & HP), bisa dibuka lewat SSO Superapps
 dan ditampilkan di dalam **YOS (Yahata Operations System)** sebagai modul TOOLING.
@@ -103,7 +103,7 @@ Pengelompokan menu sidebar admin (`resources/js/Layouts/AppLayout.jsx`):
 | Form Kerusakan (QR) | `/damage-reports/create` | Operator, shift, qty, shot count, alasan, tindakan, pilih station (tool multi-station). `REPLACE_NEW` memotong stok + menutup siklus life |
 | Riwayat Kerusakan & slip | `/damage-reports`, `/damage-reports/{id}` | Filter, ringkasan per alasan, isi count tertunda, tinjau selisih negatif (admin), slip siap cetak, **export Excel** sesuai filter (`/damage-reports/export`) |
 | Pemakaian Life Time (Day) | `/tool-usages` | Menu **Life Time Tool**. Input manual, batal/koreksi (PIC: milik sendiri ≤ 24 jam), riwayat per batch import, filter Day start–end |
-| Sinkronisasi Excel | `/sync` | (1) Import master + template, export control stock · (2) Import Machine Result · (3) Stock Opname bulanan |
+| Sinkronisasi Excel | `/sync` | (1) Import master + template, export control stock · (2) Import Production Report · (3) Stock Opname bulanan |
 | Excel Belum Lengkap | `/import-issues` | Baris master yang ditahan karena kolom wajib kosong |
 | Label QR | `/qr-labels` | Label per item / per mesin+rak, siap cetak |
 | Audit Log | `/audit-log` | Filter otomatis (tanggal, jenis, PIC, item), ringkasan per jenis, export Excel |
@@ -119,7 +119,7 @@ Pengelompokan menu sidebar admin (`resources/js/Layouts/AppLayout.jsx`):
 
 ## 5. Life Time tooling
 
-Service utama: `ToolLifeService`, `ShotCountService`, `ToolStationService`, `UsageImportService`.
+Service utama: `ToolLifeService`, `ShotCountService`, `ToolStationService`, `UsageImportService`, `ProductionUsageService`, `ProductionCycle`.
 
 **Aktivasi.** Life sebuah tool/station baru dilacak setelah **diaktifkan**: lewat laporan kerusakan `REPLACE_NEW`
 (life mulai 0 pada jam penggantian) atau tombol *Aktifkan manual* oleh admin. Sebelum aktif statusnya
@@ -132,7 +132,7 @@ Ambang ada di `ToolLifeService` dan `resources/js/lib/life.js` — keduanya haru
 
 | Tipe | Arti |
 |------|------|
-| `USAGE` | Pemakaian (manual / Machine Result); mengurangi sisa life |
+| `USAGE` | Pemakaian (manual / Production Report); mengurangi sisa life |
 | `RESET` | Ganti tool — siklus baru per station; **tidak** mengubah stok |
 | `ADJUST` | Selisih positif shot count laporan vs sistem; masuk actual bulanan, tidak masuk life berjalan |
 
@@ -144,11 +144,16 @@ bila tertunda > 24 jam muncul peringatan + notifikasi admin. Konfirmasi diminta 
 Life, aktivasi, dan siklus dihitung per station; status tool = station terburuk; stok tetap satu angka.
 Admin bisa tambah/ubah/hapus station di detail tool (hapus ditolak bila sudah punya histori).
 
-**Import Machine Result** (Sinkronisasi → kartu 2): upload export `.xls` sistem produksi apa adanya.
-- Pilih *Mulai tanggal*; hanya baris **End** dengan tanggal ≥ mulai s/d hari ini yang dipakai.
-- 1 baris End → semua tool master dengan Machine Name + Part No. sama (nama mesin dicocokkan tanpa peduli urutan/tanda baca).
-- Upsert per mesin + part + **tanggal-jam** Input Date: sama & qty sama = dilewati, qty berubah = baris lama dibatalkan dan diganti.
-- Mesin/part di luar master dilewati (ditampilkan di review); tiap upload jadi batch bernama "Batch N &lt;Category&gt;" yang bisa dibatalkan utuh.
+**Import Production Report** (Sinkronisasi → kartu 2): upload export `.xls` sistem produksi apa adanya.
+- Yang dibaca: Machine, Date, Time, Q'ty (Pcs), Operator, Part No. Baris tanpa Machine / Q'ty dilewati; J/O No. dan Comment tidak dipakai.
+- **Per cycle:** Q'ty naik terus dalam satu cycle; setiap kali turun, cycle baru dimulai. Yang dihitung hanya angka akhir tiap cycle.
+- **Pengecualian per jam:** GR-01, GR-02, SL-01, SL-02 — setiap Q'ty dihitung.
+- Cycle yang lewat tengah malam dibagi per hari. Dua angka di jam yang sama diurutkan dari kecil ke besar.
+- Berlaku untuk semua tool master dengan mesin + Part No. sama. Nama mesin yang berbeda dipetakan di `UsageImportService::MACHINE_ALIASES`.
+- Angka per jam disimpan sekali per mesin + part (`machine_readings`) dan dihapus otomatis setelah 3 bulan. Dipakai untuk menghitung ulang saat laporan ganti tool terlambat (isian *Waktu penggantian* di form kerusakan) atau life baru diaktifkan.
+- Upload ulang tidak dobel: per mesin, angka pada rentang jam file diganti isi file. Koreksi admin tidak ditimpa, hanya ditandai "perlu dicek".
+- Mesin/part di master berubah: riwayat lama tetap; data baru mengikuti master terbaru.
+- Tiap upload jadi batch "Batch N Production Report" yang bisa dibatalkan utuh.
 - Forecast Excel (kolom M–Q) = **rencana**; pemakaian = **actual**. Actual hanya ditampilkan berdampingan dan tidak memengaruhi Min Stock / Status Stok.
 
 ---
@@ -232,7 +237,7 @@ app/
 │   │                      RestrictToOfficeNetwork, UseClientIpHeader, AllowEmbedding, AuthenticateSuperapps
 │   ├── Requests/          Form Request + pesan validasi Bahasa Indonesia
 │   └── Resources/         ToolingResource, StockTransactionResource, DamageReportResource, ToolUsageLogResource
-├── Imports/               ControlStockSheetImport, ToolingMasterImport, MachineResultImport, StockOpnameImport (+Sheet)
+├── Imports/               ControlStockSheetImport, ToolingMasterImport, ProductionReportImport, StockOpnameImport (+Sheet)
 ├── Models/                User, ToolsInventory, ToolStation, ToolUsageLog, UsageImportBatch, StockTransaction,
 │                          DamageReport, ToolImportIssue
 ├── Notifications/         AdminAlert, PicRegistered, DamageReportSubmitted, DamageReportNeedsReview, DamageCountOverdue

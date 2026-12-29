@@ -283,7 +283,7 @@ export function ResetLifeForm({ tool, stations = [], station = null, onSuccess }
                         Life tool ini mulai <b>dilacak dari 0</b>. Pakai hanya untuk tool yang benar-benar baru dipasang.
                     </>
                 )}{' '}
-                Bila tanggalnya hari ini, pemakaian Machine Result sebelum jam ini dihitung milik tool lama.
+                Bila tanggalnya hari ini, pemakaian mesin sebelum jam ini dihitung milik tool lama.
                 <p className="mt-2 text-xs text-slate-500">
                     Penggantian di lapangan sebaiknya lewat form kerusakan (stok otomatis terpotong). Di sini stok tidak
                     berubah.

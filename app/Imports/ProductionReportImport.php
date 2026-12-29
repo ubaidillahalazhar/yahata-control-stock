@@ -6,10 +6,10 @@ use Maatwebsite\Excel\Concerns\ToArray;
 use Maatwebsite\Excel\Concerns\WithMultipleSheets;
 
 /**
- * Membaca sheet pertama export "Machine Result" apa adanya (tanpa heading row):
+ * Membaca sheet pertama export "Production Report" apa adanya (tanpa heading row):
  * baris judul dicari oleh UsageImportService karena posisinya bisa bergeser.
  */
-class MachineResultImport implements ToArray, WithMultipleSheets
+class ProductionReportImport implements ToArray, WithMultipleSheets
 {
     /** @var list<list<mixed>> */
     public array $rows = [];

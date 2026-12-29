@@ -63,7 +63,10 @@ final class ShotCountService
             ->when($stationIds !== null, fn ($query) => $query->whereIn('id', $stationIds))
             ->orderBy('position')->orderBy('id')
             ->get();
-        $trackedLife = $stations->filter(fn (ToolStation $station): bool => $station->isLifeTracked())->pluck('life_used');
+        $replacedAt = $report->replacementTime()->format('Y-m-d H:i:s');
+        $lives = $this->life->stationLivesAt($tool, $replacedAt);
+        $trackedLife = $stations->filter(fn (ToolStation $station): bool => $station->isLifeTracked())
+            ->map(fn (ToolStation $station): int => $lives[$station->id] ?? 0);
         $tracked = $trackedLife->isNotEmpty();
 
         $report->station_codes = $stations->pluck('code')->all();
@@ -76,11 +79,11 @@ final class ShotCountService
 
         $this->life->reset(
             toolId: $tool->id,
-            usageDate: $report->reported_at->toDateString(),
+            usageDate: substr($replacedAt, 0, 10),
             picName: $report->operator_name,
             notes: ($tracked ? 'Ganti baru — ' : 'Ganti baru (aktivasi life) — ').$report->report_no,
             damageReportId: $report->id,
-            usageAt: $report->reported_at->format('Y-m-d H:i:s'),
+            usageAt: $replacedAt,
             stationIds: $stations->pluck('id')->all(),
         );
     }
@@ -147,7 +150,7 @@ final class ShotCountService
             ->where('action', DamageAction::ReplaceNew->value)
             ->whereNotNull('system_shot_count')
             ->groupBy('tool_id')
-            ->selectRaw('tool_id, MAX(reported_at) AS last_at')
+            ->selectRaw('tool_id, MAX(COALESCE(replaced_at, reported_at)) AS last_at')
             ->get()
             ->each(fn ($row) => $merge((int) $row->tool_id, $row->getAttribute('last_at'), 'laporan kerusakan'));
 
@@ -195,7 +198,7 @@ final class ShotCountService
         if ($variance > 0) {
             $this->life->adjust(
                 toolId: $report->tool_id,
-                usageDate: $report->reported_at->toDateString(),
+                usageDate: $report->replacementTime()->toDateString(),
                 qty: $variance,
                 picName: $report->operator_name,
                 notes: sprintf(

@@ -7,17 +7,17 @@ import { lifeSummary, toneOf } from '@/lib/life';
 
 const heldCount = (row) => Object.keys(row.held_tools ?? {}).length;
 
-/** Baris End ini punya tool yang ditahan (duplikat J/O + Lot, atau sudah tercakup laporan Ganti Baru). */
-const isHeld = (row) => row.tool_ids.length > 0 && (row.duplicate !== null || heldCount(row) > 0);
+/** Baris ini punya tool yang ditahan (sudah tercakup count laporan Ganti Baru). */
+const isHeld = (row) => heldCount(row) > 0;
 
 /**
- * Review hasil upload Machine Result sebelum diterapkan.
- * All-or-nothing: bila ada baris End salah (untuk mesin di master), tombol Terapkan nonaktif.
- * Baris yang ditahan tidak dimasukkan kecuali dicentang "Tetap masukkan".
+ * Review hasil upload Production Report sebelum diterapkan. 1 baris = 1 cycle per hari.
+ * All-or-nothing: bila ada baris file yang salah (untuk mesin di master), tombol Terapkan nonaktif.
+ * Tool yang ditahan tidak dimasukkan kecuali dicentang "Tetap masukkan".
  */
 export default function UsageImportReview({ preview, onClose }) {
     const [included, setIncluded] = useState(() => new Set());
-    const [onlyProblems, setOnlyProblems] = useState(preview.summary.error_rows > 0);
+    const [onlyHeld, setOnlyHeld] = useState(false);
     const form = useForm({ token: preview.token, include_rows: [] });
     const hasErrors = preview.summary.error_rows > 0;
 
@@ -28,25 +28,17 @@ export default function UsageImportReview({ preview, onClose }) {
             return next;
         });
 
-    /** Tool yang benar-benar ditulis dari satu baris End (baris "sama" dilewati server). */
-    const addedTools = (row) => {
-        if (row.problems.length > 0 || row.status === 'same') return [];
-        if (included.has(row.row)) return row.tool_ids;
-        if (row.duplicate !== null) return [];
-        return row.tool_ids.filter((toolId) => !(String(toolId) in (row.held_tools ?? {})));
-    };
-
-    const entries = preview.rows.reduce((sum, row) => sum + addedTools(row).length, 0);
-    const rowsUsed = preview.rows.filter((row) => addedTools(row).length > 0);
-    const totalQty = rowsUsed.reduce((sum, row) => sum + row.qty, 0);
+    /** Jumlah baris pemakaian (per tool) yang ditulis dari satu baris review. */
+    const writesOf = (row) => row.writes + (included.has(row.row) ? heldCount(row) : 0);
+    const entries = preview.rows.reduce((sum, row) => sum + writesOf(row), 0);
 
     // life_used_after dari server = tanpa baris ditahan; tambahkan yang dicentang "Tetap masukkan".
     const toolImpact = preview.tools.map((tool) => {
         const extra = preview.rows
-            .filter((row) => included.has(row.row) && row.problems.length === 0 && row.tool_ids.includes(tool.tool_id))
-            .filter((row) => row.duplicate !== null || String(tool.tool_id) in (row.held_tools ?? {}))
-            .filter((row) => tool.tracked && row.usage_at > tool.cycle_start_at)
-            .reduce((sum, row) => sum + row.qty, 0);
+            .filter((row) => included.has(row.row))
+            .map((row) => row.held_tools[tool.tool_id])
+            .filter((held) => held && tool.tracked && held.to > tool.cycle_start_at)
+            .reduce((sum, held) => sum + held.qty, 0);
 
         return {
             ...tool,
@@ -56,7 +48,7 @@ export default function UsageImportReview({ preview, onClose }) {
     });
 
     const overLimit = toolImpact.filter((tool) => tool.after.percent > 100).length;
-    const rows = onlyProblems ? preview.rows.filter((row) => row.problems.length > 0 || isHeld(row)) : preview.rows;
+    const rows = onlyHeld ? preview.rows.filter(isHeld) : preview.rows;
     const applyErrors = Object.values(form.errors);
 
     const apply = () => {
@@ -68,23 +60,23 @@ export default function UsageImportReview({ preview, onClose }) {
         <Card className="mt-5">
             <CardHeader
                 icon={Gauge}
-                title={`Review Import Machine Result · mulai ${preview.start_label}`}
+                title={`Review Import Production Report · mulai ${preview.start_label}`}
                 subtitle={`File: ${preview.file_name} · belum ada data yang dimasukkan`}
                 actions={
                     <label className="flex items-center gap-2 text-sm font-semibold text-slate-700">
                         <input
                             type="checkbox"
-                            checked={onlyProblems}
-                            onChange={(event) => setOnlyProblems(event.target.checked)}
+                            checked={onlyHeld}
+                            onChange={(event) => setOnlyHeld(event.target.checked)}
                             className="size-4"
                         />
-                        Hanya baris bermasalah / ditahan
+                        Hanya baris ditahan
                     </label>
                 }
             />
 
             <div className="grid grid-cols-2 gap-2 border-b border-slate-200 p-4 sm:grid-cols-3 lg:grid-cols-6">
-                <Stat label="Baris End (master)" value={formatInt(preview.summary.end_rows)} />
+                <Stat label="Baris cycle" value={formatInt(preview.summary.rows)} />
                 <Stat
                     label="Bermasalah"
                     value={formatInt(preview.summary.error_rows)}
@@ -105,20 +97,37 @@ export default function UsageImportReview({ preview, onClose }) {
             </div>
 
             {hasErrors && (
-                <Notice tone="red">
-                    {formatInt(preview.summary.error_rows)} baris End bermasalah — TIDAK ADA yang dimasukkan. Perbaiki baris
-                    merah di file Machine Result, lalu upload ulang.
-                </Notice>
+                <>
+                    <Notice tone="red">
+                        {formatInt(preview.summary.error_rows)} baris bermasalah — TIDAK ADA yang dimasukkan. Perbaiki baris ini
+                        di file Production Report, lalu upload ulang.
+                    </Notice>
+                    <ul className="max-h-48 space-y-1 overflow-auto border-b border-slate-200 px-4 py-3 text-xs text-red-700">
+                        {preview.errors.map((item) => (
+                            <li key={item.row}>
+                                <b>Baris {item.row}</b> · {item.machine_name} · {item.part_no}: {item.reasons.join('; ')}
+                            </li>
+                        ))}
+                    </ul>
+                </>
             )}
             {preview.summary.changed_rows > 0 && (
                 <Notice tone="blue">
-                    {formatInt(preview.summary.changed_rows)} baris End (mesin + part + tanggal &amp; jam sama) sudah pernah
-                    diimport dengan jumlah berbeda — data lama <b>diupdate</b> ke angka file ini.
+                    {formatInt(preview.summary.changed_rows)} baris sudah pernah diimport dengan jumlah atau jam akhir berbeda
+                    — data lama <b>diupdate</b> ke angka file ini.
+                </Notice>
+            )}
+            {preview.summary.locked_rows > 0 && (
+                <Notice tone="amber">
+                    {formatInt(preview.summary.locked_rows)} baris pernah dikoreksi admin — angka koreksi <b>tidak ditimpa</b>
+                    {preview.summary.flagged > 0 &&
+                        `. ${formatInt(preview.summary.flagged)} di antaranya ditandai "perlu dicek" karena hitungan sistem berubah`}
+                    .
                 </Notice>
             )}
             {preview.other_inputs && (
                 <Notice tone="amber">
-                    Ada {formatInt(preview.other_inputs.rows)} input pemakaian lain (manual / template lama, total{' '}
+                    Ada {formatInt(preview.other_inputs.rows)} input pemakaian lain (manual / import lama, total{' '}
                     {formatInt(preview.other_inputs.total_qty)} pcs) sejak {preview.start_label} untuk {formatInt(preview.other_inputs.tools)}{' '}
                     tool yang sama. Input itu <b>tidak ikut diganti</b> — cek di menu Life Time Tool agar tidak terhitung
                     dobel.
@@ -126,27 +135,25 @@ export default function UsageImportReview({ preview, onClose }) {
             )}
             {!hasErrors && preview.summary.held_rows > 0 && (
                 <Notice tone="amber">
-                    Baris kuning ditahan: tanggalnya sudah tercakup count di laporan kerusakan Ganti Baru, atau J/O No. +
-                    Lot No. muncul dua kali di file. Tidak dimasukkan, kecuali Anda centang "Tetap masukkan".
+                    Baris kuning ditahan: jamnya sudah tercakup count di laporan kerusakan Ganti Baru. Tidak dimasukkan,
+                    kecuali Anda centang "Tetap masukkan".
                 </Notice>
             )}
             <p className="border-b border-slate-200 px-4 py-2 text-xs text-slate-500">
-                {formatInt(preview.summary.tools)} tool terdampak · total {formatInt(totalQty)} pcs per tool dari baris yang
-                ditulis.
+                {formatInt(preview.summary.tools)} tool terdampak · {formatInt(preview.summary.readings)} angka per jam dibaca ·{' '}
+                {formatInt(preview.summary.blank_machine_rows)} baris tanpa Machine dilewati.
             </p>
             {(preview.summary.inactive_tools > 0 || preview.summary.inactive_rows > 0) && (
                 <p className="border-b border-slate-200 bg-slate-50 px-4 py-2 text-xs text-slate-600">
                     Dilewati karena <b>life belum aktif</b>: {formatInt(preview.summary.inactive_tools)} tool
-                    {preview.summary.inactive_rows > 0 &&
-                        ` · ${formatInt(preview.summary.inactive_rows)} baris End tanpa tool aktif`}
-                    . Pemakaian hanya dicatat setelah tool diganti lewat form kerusakan (Ganti Baru), mulai dari jam
-                    penggantian.
+                    {preview.summary.inactive_rows > 0 && ` · ${formatInt(preview.summary.inactive_rows)} baris tanpa tool aktif`}.
+                    Angka mesinnya tetap disimpan 3 bulan, jadi pemakaian masuk otomatis saat life tool diaktifkan.
                 </p>
             )}
-            {(preview.summary.before_start_rows > 0 || preview.summary.zero_rows > 0) && (
+            {preview.summary.before_start_rows > 0 && (
                 <p className="border-b border-slate-200 px-4 py-2 text-xs text-slate-500">
-                    Diabaikan: {formatInt(preview.summary.before_start_rows)} baris End sebelum {preview.start_label}
-                    {preview.summary.zero_rows > 0 && ` · ${formatInt(preview.summary.zero_rows)} baris End 0 pcs`}.
+                    Tidak dihitung: {formatInt(preview.summary.before_start_rows)} angka sebelum {preview.start_label} (yang
+                    terakhir dipakai sebagai patokan cycle yang masih berjalan).
                 </p>
             )}
 
@@ -154,11 +161,11 @@ export default function UsageImportReview({ preview, onClose }) {
                 <table className="w-full min-w-[960px] text-sm">
                     <thead className="sticky top-0 bg-slate-800 text-[11px] font-bold tracking-wide text-white uppercase">
                         <tr>
-                            <th className="px-3 py-2 text-left">Baris</th>
+                            <th className="px-3 py-2 text-left">No.</th>
                             <th className="px-3 py-2 text-left">Mesin / Part No.</th>
-                            <th className="px-3 py-2 text-left">Input Date</th>
-                            <th className="px-3 py-2 text-right">Result (pcs)</th>
-                            <th className="px-3 py-2 text-left">Operator / J/O · Lot</th>
+                            <th className="px-3 py-2 text-left">Tanggal / Jam</th>
+                            <th className="px-3 py-2 text-right">Q'ty (pcs)</th>
+                            <th className="px-3 py-2 text-left">Operator</th>
                             <th className="px-3 py-2 text-left">Status</th>
                         </tr>
                     </thead>
@@ -166,63 +173,38 @@ export default function UsageImportReview({ preview, onClose }) {
                         {rows.length === 0 && (
                             <tr>
                                 <td colSpan={6} className="px-3 py-8 text-center text-slate-500">
-                                    Tidak ada baris bermasalah atau ditahan.
+                                    Tidak ada baris.
                                 </td>
                             </tr>
                         )}
                         {rows.map((row) => {
-                            const cellError = (field) =>
-                                row.problems.some((item) => item.field === field) && 'bg-red-50 text-red-700';
                             const held = heldCount(row);
 
                             return (
-                                <tr
-                                    key={row.row}
-                                    className={cn(
-                                        row.problems.length > 0 && 'bg-red-50/40',
-                                        row.problems.length === 0 && isHeld(row) && 'bg-amber-50/60',
-                                    )}
-                                >
+                                <tr key={row.row} className={cn(held > 0 && 'bg-amber-50/60')}>
                                     <td className="px-3 py-2 text-slate-500 tabular-nums">{row.row}</td>
                                     <td className="px-3 py-2">
                                         <p className="font-bold">{row.machine_name}</p>
                                         <p className="font-mono text-xs text-slate-500">
-                                            {row.part_no} · {formatInt(row.recorded_tools ?? row.tools_count)} dari{' '}
-                                            {formatInt(row.tools_count)} tool dicatat
+                                            {row.part_no} · {formatInt(row.recorded_tools)} dari {formatInt(row.tools_count)} tool
+                                            dicatat
                                         </p>
                                     </td>
-                                    <td className={cn('px-3 py-2 whitespace-nowrap', cellError('input_date'))}>
-                                        {row.usage_date_display ?? '—'}
+                                    <td className="px-3 py-2 whitespace-nowrap">
+                                        <p>{row.date_display}</p>
+                                        <p className="text-xs text-slate-500 tabular-nums">{row.time_display}</p>
                                     </td>
-                                    <td
-                                        className={cn(
-                                            'px-3 py-2 text-right font-bold whitespace-nowrap tabular-nums',
-                                            cellError('qty'),
-                                        )}
-                                    >
-                                        {row.qty !== null ? formatInt(row.qty) : (row.qty_display ?? '—')}
+                                    <td className="px-3 py-2 text-right font-bold whitespace-nowrap tabular-nums">
+                                        {formatInt(row.qty)}
                                     </td>
-                                    <td className={cn('px-3 py-2', cellError('pic_name'))}>
-                                        <p className="font-semibold">{row.pic_name ?? '—'}</p>
-                                        <p className="text-xs text-slate-500">
-                                            {[row.jo_no, row.lot_no, row.shift].filter(Boolean).join(' · ') || '—'}
-                                        </p>
-                                    </td>
+                                    <td className="px-3 py-2 font-semibold">{row.pic_name ?? '—'}</td>
                                     <td className="px-3 py-2 text-xs">
-                                        {row.problems.length > 0 ? (
-                                            <ul className="space-y-0.5 font-semibold text-red-700">
-                                                {row.problems.map((item) => (
-                                                    <li key={item.field}>
-                                                        {item.label}: {item.reason}
-                                                    </li>
-                                                ))}
-                                            </ul>
-                                        ) : isHeld(row) ? (
-                                            <div className="space-y-1">
+                                        <RowStatus row={row} />
+                                        {held > 0 && (
+                                            <div className="mt-1 space-y-1">
                                                 <p className="font-semibold text-amber-800">
-                                                    {row.duplicate
-                                                        ? `Kemungkinan duplikat — ${row.duplicate}`
-                                                        : `${held} dari ${row.tools_count} tool ditahan — sudah tercakup count laporan Ganti Baru (${[...new Set(Object.values(row.held_tools))].join(', ')})`}
+                                                    {held} dari {row.tools_count} tool ditahan — sudah tercakup count laporan Ganti Baru (
+                                                    {[...new Set(Object.values(row.held_tools).map((item) => item.until))].join(', ')})
                                                 </p>
                                                 <label className="flex items-center gap-1.5 font-semibold text-slate-700">
                                                     <input
@@ -235,22 +217,17 @@ export default function UsageImportReview({ preview, onClose }) {
                                                     Tetap masukkan
                                                 </label>
                                             </div>
-                                        ) : (
-                                            <RowStatus row={row} />
                                         )}
-                                        {row.problems.length === 0 && row.status !== 'inactive' && row.inactive_tools > 0 && (
+                                        {row.partial_tools > 0 && (
                                             <p className="mt-1 text-slate-500">
-                                                {formatInt(row.inactive_tools)} tool dilewati — life belum aktif pada jam ini.
+                                                {formatInt(row.partial_tools)} tool hanya dihitung sejak life-nya aktif di tengah baris ini.
                                             </p>
                                         )}
-                                        {row.problems.length === 0 &&
-                                            row.status !== 'inactive' &&
-                                            row.counting_tools < row.recorded_tools && (
-                                                <p className="mt-1 text-slate-500">
-                                                    {formatInt(row.recorded_tools - row.counting_tools)} tool: sebelum Ganti
-                                                    Tool terakhir — masuk riwayat siklus lama, tidak menambah life sekarang.
-                                                </p>
-                                            )}
+                                        {row.locked_tools > 0 && (
+                                            <p className="mt-1 text-slate-500">
+                                                {formatInt(row.locked_tools)} tool memakai angka koreksi admin.
+                                            </p>
+                                        )}
                                     </td>
                                 </tr>
                             );
@@ -262,7 +239,7 @@ export default function UsageImportReview({ preview, onClose }) {
             {preview.skipped.length > 0 && (
                 <details className="border-t border-slate-200 p-4">
                     <summary className="cursor-pointer text-xs font-bold tracking-wide text-slate-500 uppercase">
-                        Dilewati — tidak ada di master ({formatInt(preview.summary.skipped_rows)} baris End)
+                        Dilewati — tidak ada di master ({formatInt(preview.summary.skipped_rows)} baris)
                     </summary>
                     <div className="mt-2 overflow-auto rounded-md border border-slate-200">
                         <table className="w-full min-w-[640px] text-sm">
@@ -271,7 +248,7 @@ export default function UsageImportReview({ preview, onClose }) {
                                     <th className="px-3 py-2 text-left">Machine Name</th>
                                     <th className="px-3 py-2 text-left">Part No.</th>
                                     <th className="px-3 py-2 text-left">Alasan</th>
-                                    <th className="px-3 py-2 text-right">Baris End</th>
+                                    <th className="px-3 py-2 text-right">Baris</th>
                                     <th className="px-3 py-2 text-right">Total pcs</th>
                                 </tr>
                             </thead>
@@ -281,7 +258,7 @@ export default function UsageImportReview({ preview, onClose }) {
                                         <td className="px-3 py-2 font-semibold">{item.machine_name}</td>
                                         <td className="px-3 py-2 font-mono text-xs">{item.part_no}</td>
                                         <td className="px-3 py-2 text-xs text-slate-600">{item.reason}</td>
-                                        <td className="px-3 py-2 text-right tabular-nums">{formatInt(item.end_rows)}</td>
+                                        <td className="px-3 py-2 text-right tabular-nums">{formatInt(item.rows)}</td>
                                         <td className="px-3 py-2 text-right tabular-nums">{formatInt(item.qty)}</td>
                                     </tr>
                                 ))}
@@ -371,9 +348,10 @@ export default function UsageImportReview({ preview, onClose }) {
                     variant="success"
                     onClick={apply}
                     loading={form.processing}
-                    disabled={hasErrors || !preview.token || entries === 0}
+                    disabled={hasErrors || !preview.token}
                 >
-                    <Gauge className="size-4" /> Terapkan {formatInt(entries)} Baris Pemakaian
+                    <Gauge className="size-4" />{' '}
+                    {entries > 0 ? `Terapkan ${formatInt(entries)} Baris Pemakaian` : 'Simpan Angka Mesin'}
                 </Button>
             </div>
         </Card>
@@ -383,6 +361,14 @@ export default function UsageImportReview({ preview, onClose }) {
 function RowStatus({ row }) {
     if (row.status === 'inactive') {
         return <span className="font-semibold text-slate-500">Dilewati — life tool belum aktif</span>;
+    }
+
+    if (row.status === 'held') {
+        return null;
+    }
+
+    if (row.status === 'locked') {
+        return <span className="font-semibold text-amber-800">Dikoreksi admin — tidak ditimpa</span>;
     }
 
     if (row.status === 'same') {

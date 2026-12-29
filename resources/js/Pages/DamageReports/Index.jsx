@@ -292,7 +292,7 @@ export default function Index({ reports, filters, reasons, actions, attention = 
                                                 </Link>
                                             </td>
                                             <td className="px-3 py-2 whitespace-nowrap text-slate-600">
-                                                {report.reported_at_display}
+                                                {report.reported_at_display}{report.replaced_at_display && ` · diganti ${report.replaced_at_display}`}
                                             </td>
                                             <td className="px-3 py-2">
                                                 {report.tool ? (
@@ -420,7 +420,7 @@ export default function Index({ reports, filters, reasons, actions, attention = 
                                                 {report.report_no}
                                             </Link>
                                             <p className="mt-0.5 text-[11px] text-slate-500">
-                                                {report.reported_at_display}
+                                                {report.reported_at_display}{report.replaced_at_display && ` · diganti ${report.replaced_at_display}`}
                                             </p>
                                         </div>
                                         <div className="shrink-0 text-right">

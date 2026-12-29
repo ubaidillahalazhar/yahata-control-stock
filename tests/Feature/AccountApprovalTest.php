@@ -258,7 +258,7 @@ class AccountApprovalTest extends TestCase
             'dashboard' => ['/'],
             'transaksi' => ['/transactions/create'],
             'audit log' => ['/audit-log'],
-            'label QR' => ['/qr-labels'],
+            'tabel control stock' => ['/control-stock'],
             'sync excel' => ['/sync'],
             'akun' => ['/accounts'],
         ];
@@ -271,6 +271,18 @@ class AccountApprovalTest extends TestCase
         $this->actingAs($this->createPic())
             ->get($url)
             ->assertRedirect('/pic/dashboard');
+    }
+
+    #[Test]
+    public function pic_can_open_qr_labels_but_cannot_change_the_layout(): void
+    {
+        $this->actingAs($this->createPic());
+
+        $this->get('/qr-labels')->assertOk()->assertInertia(fn ($page) => $page->component('QrLabels/Index'));
+
+        foreach (['/qr-labels/layout/import', '/qr-labels/boxes/swap', '/qr-labels/zones/move'] as $url) {
+            $this->post($url)->assertRedirect('/pic/dashboard');
+        }
     }
 
     #[Test]

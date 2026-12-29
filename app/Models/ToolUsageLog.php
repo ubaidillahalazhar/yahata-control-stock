@@ -32,6 +32,12 @@ use Illuminate\Support\Carbon;
  * @property int|null $damage_report_id
  * @property int|null $user_id
  * @property int|null $corrects_id
+ * @property string|null $reading_key
+ * @property Carbon|null $usage_at
+ * @property Carbon|null $reading_from
+ * @property int|null $source_qty
+ * @property bool $reading_locked
+ * @property bool $needs_check
  * @property Carbon|null $first_input_at
  * @property Carbon|null $cancelled_at
  * @property string|null $cancelled_by
@@ -73,6 +79,10 @@ class ToolUsageLog extends Model
             'qty' => 'integer',
             'life_used_before' => 'integer',
             'life_used_after' => 'integer',
+            'reading_from' => 'datetime',
+            'source_qty' => 'integer',
+            'reading_locked' => 'boolean',
+            'needs_check' => 'boolean',
             'cancelled_at' => 'datetime',
             'first_input_at' => 'datetime',
         ];
@@ -100,7 +110,7 @@ class ToolUsageLog extends Model
         return $this->belongsTo(ToolStation::class, 'station_id');
     }
 
-    /** Batch import Machine Result (nama "Batch 1 Collar"). */
+    /** Batch import Production Report (nama "Batch 1 Collar"). */
     public function importBatch(): BelongsTo
     {
         return $this->belongsTo(UsageImportBatch::class, 'batch_no', 'batch_no');
@@ -175,6 +185,7 @@ class ToolUsageLog extends Model
             // Day start / Day end (tanggal pemakaian, inklusif).
             ->when($filters['from'] ?? null, fn (Builder $q, string $from) => $q->whereDate('usage_date', '>=', $from))
             ->when($filters['to'] ?? null, fn (Builder $q, string $to) => $q->whereDate('usage_date', '<=', $to))
+            ->when(($filters['state'] ?? null) === 'check', fn (Builder $q) => $q->whereNull('cancelled_at')->where('needs_check', true))
             ->when(($filters['state'] ?? null) === 'active', fn (Builder $q) => $q->whereNull('cancelled_at'))
             ->when(($filters['state'] ?? null) === 'cancelled', fn (Builder $q) => $q->whereNotNull('cancelled_at'));
     }
