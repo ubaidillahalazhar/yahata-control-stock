@@ -8,15 +8,20 @@ use App\Models\StockTransaction;
 use App\Models\StorageBox;
 use App\Models\ToolsInventory;
 use App\Models\ToolUsageLog;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
 
 class QrResolverController extends Controller
 {
-    public function show(Request $request, string $token): Response
+    public function show(Request $request, string $token): Response|RedirectResponse
     {
         $normalized = strtoupper(trim($token));
+
+        if ($normalized !== $token) {
+            return redirect()->route('qr.show', ['token' => $normalized]);
+        }
 
         $box = StorageBox::query()
             ->with(['rackSlot', 'tools.stations'])

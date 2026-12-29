@@ -1,5 +1,6 @@
 import { Head, Link, usePage } from '@inertiajs/react';
-import { ArrowUpRight, ClipboardList, Gauge, QrCode, TriangleAlert } from 'lucide-react';
+import { ArrowUpRight, ClipboardList, Gauge, QrCode, ScanLine, TriangleAlert } from 'lucide-react';
+import QrScannerInput from '@/Components/QrScannerInput';
 import PicLayout from '@/Layouts/PicLayout';
 
 const MENU_CARDS = [
@@ -49,7 +50,7 @@ export default function Dashboard() {
     const user = usePage().props.auth?.user ?? {};
 
     return (
-        <PicLayout>
+        <PicLayout showScanner={false}>
             <Head title="Menu Utama PIC" />
 
             <div className="mb-5 sm:mb-6">
@@ -60,6 +61,28 @@ export default function Dashboard() {
                     Pilih menu di bawah untuk pelaporan kerusakan, pemakaian life time, atau label QR tooling di{' '}
                     <span className="font-semibold text-slate-700">{user.machine_name || 'Process/Section'}</span>.
                 </p>
+            </div>
+
+            {/* Kartu Scan QR Cepat */}
+            <div className="mb-5 rounded-2xl border-2 border-blue-200 bg-white p-4 shadow-sm sm:mb-6 sm:p-5">
+                <div className="mb-2.5 flex items-center gap-2">
+                    <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-blue-100 text-blue-700">
+                        <ScanLine className="size-4" />
+                    </span>
+                    <div>
+                        <h3 className="text-sm font-extrabold text-slate-900 sm:text-base">
+                            Scan QR Box / Tooling
+                        </h3>
+                        <p className="text-xs text-slate-500">
+                            Tembak scanner Bluetooth/USB kapan saja atau klik ikon kamera untuk cek stok &amp; lapor
+                            kerusakan.
+                        </p>
+                    </div>
+                </div>
+                <QrScannerInput
+                    inlineError
+                    placeholder="Scan QR box/tool atau ketik kode (mis. BX-A04-1)..."
+                />
             </div>
 
             {/* Portal Menu 2x2 Grid */}

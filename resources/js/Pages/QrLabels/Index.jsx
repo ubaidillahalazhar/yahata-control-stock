@@ -135,6 +135,7 @@ export default function Index({ slots = [], boxes = [], tools = [], relayoutLogs
     const [machine, setMachine] = useState('ALL');
     const [query, setQuery] = useState('');
     const [showSlotOnSticker, setShowSlotOnSticker] = useState(false);
+    const [shortQrMode, setShortQrMode] = useState(false);
     const [showDenah, setShowDenah] = useState(true);
     const [showRelayout, setShowRelayout] = useState(false);
     const [linkingBox, setLinkingBox] = useState(null);
@@ -370,6 +371,15 @@ export default function Index({ slots = [], boxes = [], tools = [], relayoutLogs
                 {/* Opsi Tampilan Stiker & Tombol Relayout */}
                 <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 px-4 py-2 text-xs text-slate-600">
                     <div className="flex flex-wrap items-center gap-3">
+                        <label className="inline-flex cursor-pointer items-center gap-1.5 font-medium text-blue-800">
+                            <input
+                                type="checkbox"
+                                checked={shortQrMode}
+                                onChange={(e) => setShortQrMode(e.target.checked)}
+                                className="rounded border-slate-300"
+                            />
+                            Mode QR Token Pendek (stabil utk Bluetooth Windows)
+                        </label>
                         {mode === 'layout' && (
                             <>
                                 <label className="inline-flex cursor-pointer items-center gap-1.5 font-medium">
@@ -403,20 +413,35 @@ export default function Index({ slots = [], boxes = [], tools = [], relayoutLogs
                         )}
                     </div>
                     <span className="font-medium">
-                        Cetak: <b>9 × 3,5 cm</b> ({LABELS_PER_PAGE}/A4 · {pages.length} hal) · Ruang: <b>{zones.join(', ') || '—'}</b>
+                        Cetak: <b>9 × 3,5 cm</b> ({LABELS_PER_PAGE}/A4 · {pages.length} hal) · Ruang:{' '}
+                        <b>{zones.join(', ') || '—'}</b>
                     </span>
                 </div>
 
                 <div
                     className={cn(
                         'border-t px-4 py-2 text-xs',
-                        isLocal ? 'border-amber-200 bg-amber-50 text-amber-900' : 'border-slate-200 text-slate-500',
+                        shortQrMode
+                            ? 'border-blue-200 bg-blue-50 text-blue-900'
+                            : isLocal
+                              ? 'border-amber-200 bg-amber-50 text-amber-900'
+                              : 'border-slate-200 text-slate-500',
                     )}
                 >
-                    {isLocal && <TriangleAlert className="mr-1 inline size-4" />}
-                    Base URL QR: <span className="font-mono font-bold">{base}/q/...</span>
-                    {isLocal &&
-                        ' — masih localhost. Set APP_URL ke IP server sebelum mencetak stiker permanen agar bisa dibuka HP operator.'}
+                    {shortQrMode ? (
+                        <>
+                            Isi QR: <span className="font-mono font-bold">BX-xxxx / TL-xxxx</span> — mode token pendek
+                            (lebih stabil untuk scanner Bluetooth di Windows &amp; tidak tergantung APP_URL). Scan lewat
+                            kolom atau tombol kamera di dalam aplikasi.
+                        </>
+                    ) : (
+                        <>
+                            {isLocal && <TriangleAlert className="mr-1 inline size-4" />}
+                            Base URL QR: <span className="font-mono font-bold">{base}/q/...</span>
+                            {isLocal &&
+                                ' — masih localhost. Set APP_URL ke IP server sebelum mencetak stiker permanen agar bisa dibuka HP operator.'}
+                        </>
+                    )}
                 </div>
             </Card>
 
@@ -444,7 +469,8 @@ export default function Index({ slots = [], boxes = [], tools = [], relayoutLogs
                             >
                                 {slots.map((s) => (
                                     <option key={s.id} value={s.id}>
-                                        Rak {s.slot_code} ({s.zone_name}) — {s.status === 'free' ? 'FREE' : `${s.boxes.length} box`}
+                                        Rak {s.slot_code} ({s.zone_name}) —{' '}
+                                        {s.status === 'free' ? 'FREE' : `${s.boxes.length} box`}
                                     </option>
                                 ))}
                             </Select>
@@ -503,7 +529,13 @@ export default function Index({ slots = [], boxes = [], tools = [], relayoutLogs
                             <div className="grid grid-cols-2 gap-2">
                                 <Select
                                     value={zoneForm.data.scope}
-                                    onChange={(e) => zoneForm.setData({ ...zoneForm.data, scope: e.target.value, target_value: '' })}
+                                    onChange={(e) =>
+                                        zoneForm.setData({
+                                            ...zoneForm.data,
+                                            scope: e.target.value,
+                                            target_value: '',
+                                        })
+                                    }
                                 >
                                     <option value="all">Semua 72 Slot</option>
                                     <option value="row">Per Baris (A/B/C/D)</option>
@@ -516,7 +548,9 @@ export default function Index({ slots = [], boxes = [], tools = [], relayoutLogs
                                     >
                                         <option value="">Pilih Baris</option>
                                         {['A', 'B', 'C', 'D'].map((r) => (
-                                            <option key={r} value={r}>Baris {r}</option>
+                                            <option key={r} value={r}>
+                                                Baris {r}
+                                            </option>
                                         ))}
                                     </Select>
                                 )}
@@ -527,7 +561,9 @@ export default function Index({ slots = [], boxes = [], tools = [], relayoutLogs
                                     >
                                         <option value="">Pilih Blok</option>
                                         {bayGroups.map((bay) => (
-                                            <option key={bay} value={bay}>{bay}</option>
+                                            <option key={bay} value={bay}>
+                                                {bay}
+                                            </option>
                                         ))}
                                     </Select>
                                 )}
@@ -701,41 +737,52 @@ export default function Index({ slots = [], boxes = [], tools = [], relayoutLogs
                 <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3 print:block">
                     {pages.map((pageItems, pageIndex) => (
                         <div key={pageIndex} className="qr-print-sheet contents">
-                            {pageItems.map((item) =>
-                                mode === 'layout' ? (
+                            {pageItems.map((item) => {
+                                if (mode === 'layout') {
+                                    const boxValue = shortQrMode ? item.qr_token : `${base}/q/${item.qr_token}`;
+                                    return (
+                                        <Label
+                                            key={item.id}
+                                            url={boxValue}
+                                            caption={
+                                                shortQrMode ? 'Scan di aplikasi Yahata' : 'Scan cek stok, riwayat & lapor'
+                                            }
+                                            title={item.part_label}
+                                            lines={[
+                                                `${item.qr_token} · ${item.qty_box} Box${item.slot_qty_spec?.includes('.') ? ` (${item.slot_qty_spec})` : ''}`,
+                                                showSlotOnSticker
+                                                    ? `Rak ${item.slot_code} · ${item.zone_name}`
+                                                    : item.short_label && item.short_label !== item.part_label
+                                                      ? `Kode: ${item.short_label}`
+                                                      : 'Label box statis (update di sistem)',
+                                                item.tools_count > 0
+                                                    ? `${item.tools_count} item tooling terhubung`
+                                                    : 'Belum terhubung item',
+                                            ]}
+                                            action={
+                                                isAdmin && (
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setLinkingBox(item)}
+                                                        className="mt-1 inline-flex items-center gap-1 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-700 hover:bg-slate-200 print:hidden"
+                                                    >
+                                                        <Link2 className="size-3" /> Kaitkan ({item.tools_count})
+                                                    </button>
+                                                )
+                                            }
+                                        />
+                                    );
+                                }
+
+                                const toolToken = item.qr_token || `TL-${String(item.id).padStart(4, '0')}`;
+                                const toolValue = shortQrMode ? toolToken : `${base}/q/${toolToken}`;
+                                return (
                                     <Label
                                         key={item.id}
-                                        url={`${base}/q/${item.qr_token}`}
-                                        caption="Scan cek stok, riwayat & lapor"
-                                        title={item.part_label}
-                                        lines={[
-                                            `${item.qr_token} · ${item.qty_box} Box${item.slot_qty_spec?.includes('.') ? ` (${item.slot_qty_spec})` : ''}`,
-                                            showSlotOnSticker
-                                                ? `Rak ${item.slot_code} · ${item.zone_name}`
-                                                : item.short_label && item.short_label !== item.part_label
-                                                  ? `Kode: ${item.short_label}`
-                                                  : 'Label box statis (update di sistem)',
-                                            item.tools_count > 0
-                                                ? `${item.tools_count} item tooling terhubung`
-                                                : 'Belum terhubung item',
-                                        ]}
-                                        action={
-                                            isAdmin && (
-                                                <button
-                                                    type="button"
-                                                    onClick={() => setLinkingBox(item)}
-                                                    className="mt-1 inline-flex items-center gap-1 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-700 hover:bg-slate-200 print:hidden"
-                                                >
-                                                    <Link2 className="size-3" /> Kaitkan ({item.tools_count})
-                                                </button>
-                                            )
+                                        url={toolValue}
+                                        caption={
+                                            shortQrMode ? 'Scan di aplikasi Yahata' : 'Scan cek stok, riwayat & lapor'
                                         }
-                                    />
-                                ) : (
-                                    <Label
-                                        key={item.id}
-                                        url={`${base}/q/${item.qr_token || `TL-${String(item.id).padStart(4, '0')}`}`}
-                                        caption="Scan cek stok, riwayat & lapor"
                                         title={item.tools_name_yes}
                                         lines={[
                                             `${item.tools_name} · Step ${item.step ?? '—'}`,
@@ -743,8 +790,8 @@ export default function Index({ slots = [], boxes = [], tools = [], relayoutLogs
                                             item.qr_token || item.part_no,
                                         ]}
                                     />
-                                ),
-                            )}
+                                );
+                            })}
                         </div>
                     ))}
                 </div>
@@ -783,9 +830,12 @@ export default function Index({ slots = [], boxes = [], tools = [], relayoutLogs
                                                 onChange={() => toggleToolInBox(tool.id)}
                                             />
                                             <div className="min-w-0 flex-1">
-                                                <p className="font-mono font-bold text-slate-900">{tool.tools_name_yes}</p>
+                                                <p className="font-mono font-bold text-slate-900">
+                                                    {tool.tools_name_yes}
+                                                </p>
                                                 <p className="truncate text-slate-500">
-                                                    {tool.part_name ?? tool.tools_name} · {tool.machine_name ?? '—'} · Stok {tool.current_stock}
+                                                    {tool.part_name ?? tool.tools_name} · {tool.machine_name ?? '—'} ·
+                                                    Stok {tool.current_stock}
                                                 </p>
                                             </div>
                                         </label>

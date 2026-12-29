@@ -21,6 +21,7 @@ import { useEffect, useRef, useState } from 'react';
 import { NotificationBell, NotificationToasts, openNotification } from '@/Components/AdminNotifications';
 import { useEmbedBreakout, useEmbedded } from '@/lib/embed';
 import FlashMessages from '@/Components/FlashMessages';
+import QrScannerInput from '@/Components/QrScannerInput';
 import { cn } from '@/Components/ui';
 import logoYahata from '@/assets/logo-yahata.jpeg';
 import { useAdminFeed } from '@/lib/adminFeed';
@@ -140,7 +141,7 @@ const NAV_SECTIONS = [
     },
 ];
 
-export default function AppLayout({ title, subtitle, actions, children }) {
+export default function AppLayout({ title, subtitle, actions, showScanner = true, children }) {
     const { url, props } = usePage();
     const path = url.split('?')[0];
     const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -346,8 +347,14 @@ export default function AppLayout({ title, subtitle, actions, children }) {
                             </h1>
                             {subtitle && <p className="mt-0.5 text-xs text-slate-500 sm:text-sm">{subtitle}</p>}
                         </div>
-                        {(actions || isAdmin) && (
+                        {(actions || isAdmin || showScanner) && (
                             <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto sm:justify-end">
+                                {showScanner && (
+                                    <QrScannerInput
+                                        placeholder="Scan QR box/tool..."
+                                        className="w-full sm:w-72 xl:w-80"
+                                    />
+                                )}
                                 {actions}
                                 <div className="hidden lg:block">{bell(false)}</div>
                             </div>
